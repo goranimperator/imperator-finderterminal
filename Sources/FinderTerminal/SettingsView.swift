@@ -146,12 +146,6 @@ struct SettingsView: View {
                         }
                         .disabled(UpdateChecker.shared.status == .checking)
                     }
-                    Text("Once a day the app asks GitHub for the latest release and compares it "
-                         + "with this version. Nothing is sent but the app's name and version. A "
-                         + "newer version shows in the menu bar panel and as one notification; "
-                         + "installing it is up to you.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: 340)
             }
