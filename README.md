@@ -9,6 +9,12 @@ A keyboard-triggered terminal that docks onto the frontmost **real** Finder wind
 every native view keeps working (icon, list, **column**, **gallery**). The app shrinks the Finder
 window, attaches a themed terminal in the freed space, and keeps the two pointed at the same folder.
 
+<p align="center">
+  <img src="Resources/screenshot-menubar.png" width="353" alt="The menu bar panel">
+  &nbsp;&nbsp;
+  <img src="Resources/screenshot-settings.png" width="240" alt="The Settings window">
+</p>
+
 ## Requirements
 
 Requires macOS 14 or later, Apple silicon. Built and tested on macOS 26 and 27 only - older
