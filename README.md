@@ -50,7 +50,7 @@ docking only works once Accessibility is on.
 
 | Permission | What breaks without it |
 |---|---|
-| **Accessibility** | No docking. The terminal falls back to a quake panel at the top of the screen, and the Finder window is never moved, resized or followed. |
+| **Accessibility** | No docking. The terminal falls back to one free-floating panel across the top of the screen, and the Finder window is never moved, resized or followed. |
 | **Automation ▸ Finder** | No folder sync in either direction. Prompted the first time you press the hotkey. |
 | **Input Monitoring** | No warning before a close. `⌘W` and the red close button are intercepted so the terminal can ask before it goes away; without the grant the interception never fires. |
 | **Notifications** | No notification when a newer release is out. The row in the menu bar panel still shows it. Asked the first time there is an update to report, never at first launch. |

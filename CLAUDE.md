@@ -45,7 +45,7 @@ One terminal per Finder window, keyed by `CGWindowID`.
 
 | File | Role |
 |------|------|
-| `AppDelegate.swift` | Menu bar item, hotkey, terminal registry, settings fan-out, quake fallback |
+| `AppDelegate.swift` | Menu bar item, hotkey, terminal registry, settings fan-out, top-of-screen fallback panel |
 | `DockedTerminal.swift` | One Finder window and its terminal: docking, following, resizing, teardown |
 | `WindowTracker.swift` | Accessibility reads/writes plus `AXObserver` notifications |
 | `TerminalPanel.swift` | The terminal window: geometry, fades, key equivalents, sheets |
