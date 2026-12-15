@@ -341,12 +341,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Height is set from the content's measured height (see below); this
             // is only the size before the first layout pass. Width is fixed —
             // single column.
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 400),
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 400),
                              styleMask: [.titled, .closable, .resizable, .miniaturizable],
                              backing: .buffered, defer: false)
             w.isReleasedWhenClosed = false
-            w.minSize = NSSize(width: 360, height: 260)
-            w.maxSize = NSSize(width: 360, height: 2000)
+            w.minSize = NSSize(width: 420, height: 260)
+            w.maxSize = NSSize(width: 420, height: 2000)
             // Just above the floating terminal panel — settings must never end up behind it.
             w.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
             return w
@@ -360,7 +360,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let wanted = min(height.rounded(), limit - 40)
             guard abs(win.contentLayoutRect.height - wanted) > 1 else { return }
             let topLeft = NSPoint(x: win.frame.minX, y: win.frame.maxY)
-            win.setContentSize(NSSize(width: 360, height: wanted))
+            win.setContentSize(NSSize(width: 420, height: wanted))
             win.setFrameTopLeftPoint(topLeft)
             devLog("settings: content=\(height.rounded()) window=\(win.contentLayoutRect.height) "
                    + "limit=\(limit - 40) scrollbar=\(height.rounded() > wanted)")

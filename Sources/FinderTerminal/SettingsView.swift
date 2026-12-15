@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Settings window content — grouped Form in a real window (Dock Folders pattern).
-/// Collapsible sections follow brandbook 7.4: button-based accordion headers with
-/// a rotating chevron, 11pt semibold uppercase labels.
+/// Settings window content: titled sections, each one rounded card of rows (the
+/// Dock Folders pattern). Collapsible rows follow brandbook 7.4: button-based
+/// accordion headers with a rotating chevron.
 struct SettingsView: View {
     /// Reports the content's natural height so the window can size itself to it
     /// exactly — no guessed constant to update every time a row is added, and no
@@ -20,117 +20,88 @@ struct SettingsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                accordion("Theme", expanded: $themesExpanded) {
-                    VStack(spacing: 2) {
-                        themeRow("Terminal.app Profile", ThemeSelection.profile.storageValue)
-                        ForEach(BuiltInTheme.allCases) { t in
-                            themeRow(t.rawValue, ThemeSelection.preset(t).storageValue)
-                        }
-                    }
-                }
-
-                Divider()
-
-                accordion("Custom Themes", expanded: $customExpanded) {
-                    if customThemes.isEmpty {
-                        Text("No custom themes yet.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.tertiary)
-                    }
-                    ForEach($customThemes) { $theme in
-                        customThemeRow($theme)
-                    }
-                    HoverButton(action: addTheme) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "plus.circle")
-                            Text(customThemes.isEmpty ? "Create Custom Theme" : "Add Theme")
-                        }
-                        .font(.system(size: 12))
-                    }
-                    .padding(.top, 2)
-                }
-
-                Divider()
-
-                ShortcutSettings()
-                    .frame(maxWidth: 340)
-
-                Divider()
-
-                staticSection("Font Size") {
-                    HStack(spacing: 8) {
-                        SettingsSlider(value: $fontSize, range: 0...24, step: 1)
-                            .frame(maxWidth: 240)
-                        Text(fontSize <= 0 ? "Auto" : "\(Int(fontSize)) pt")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .frame(width: 44, alignment: .trailing)
-                    }
-                    Text("Auto follows the Terminal.app profile size.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.tertiary)
-                }
-
-                Divider()
-
-                // Position is independent of theme: it applies no matter what.
-                staticSection("Position") {
-                    PositionRadios()
-                        .frame(maxWidth: 340)
-                }
-
-                Divider()
-
-                staticSection("Focus on open") {
-                    FocusRadios()
-                        .frame(maxWidth: 340)
-                }
-
-                Divider()
-
-                staticSection("Alerts on close") {
-                    AlertsRadios()
-                        .frame(maxWidth: 340)
-                }
-
-                Divider()
-
-                // Lone boolean: brandbook 7.2 label-plus-switch row, no section
-                // header — a header here would only repeat the label.
-                HStack(spacing: 6) {
-                    Text("Hide FinderTerminal in Mission Control")
-                        .font(.system(size: 13))
-                    Spacer()
-                    Toggle("", isOn: $hideInMissionControl)
-                        .toggleStyle(.switch)
-                        .scaleEffect(0.55)
-                        .tint(AppColors.brand)
-                        .labelsHidden()
-                }
-                .frame(maxWidth: 340)
-
-                Divider()
-
-                staticSection("Updates") {
-                    HStack(spacing: 6) {
-                        Text("Check for updates")
-                            .font(.system(size: 13))
-                        Spacer()
-                        Toggle("", isOn: $checkForUpdates)
-                            .toggleStyle(.switch)
-                            .scaleEffect(0.55)
-                            .tint(AppColors.brand)
-                            .labelsHidden()
-                            .onChange(of: checkForUpdates) { _, on in
-                                if on { UpdateChecker.shared.checkIfDue() }
+            VStack(alignment: .leading, spacing: 22) {
+                section("Appearance") {
+                    accordionRow("Theme", expanded: $themesExpanded) {
+                        VStack(spacing: 2) {
+                            themeRow("Terminal.app Profile", ThemeSelection.profile.storageValue)
+                            ForEach(BuiltInTheme.allCases) { t in
+                                themeRow(t.rawValue, ThemeSelection.preset(t).storageValue)
                             }
+                        }
                     }
+                    rowDivider
+                    accordionRow("Custom themes", expanded: $customExpanded) {
+                        if customThemes.isEmpty {
+                            Text("No custom themes yet.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.tertiary)
+                        }
+                        ForEach($customThemes) { $theme in
+                            customThemeRow($theme)
+                        }
+                        HoverButton(action: addTheme) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "plus.circle")
+                                Text(customThemes.isEmpty ? "Create Custom Theme" : "Add Theme")
+                            }
+                            .font(.system(size: 12))
+                        }
+                        .padding(.top, 2)
+                    }
+                    rowDivider
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            Text("Font size").font(.system(size: 13))
+                            Spacer()
+                            Text(fontSize <= 0 ? "Auto" : "\(Int(fontSize)) pt")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        SettingsSlider(value: $fontSize, range: 0...24, step: 1)
+                    }
+                    .padding(.vertical, 10)
+                } footer: {
+                    "Auto follows the Terminal.app profile size."
+                }
+
+                section("Keyboard") {
+                    ShortcutSettings()
+                        .padding(.vertical, 12)
+                }
+
+                section("Window") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Position").font(.system(size: 13))
+                        PositionRadios()
+                    }
+                    .padding(.vertical, 10)
+                    rowDivider
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Focus on open").font(.system(size: 13))
+                        FocusRadios()
+                    }
+                    .padding(.vertical, 10)
+                    rowDivider
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Alerts on close").font(.system(size: 13))
+                        AlertsRadios()
+                    }
+                    .padding(.vertical, 10)
+                    rowDivider
+                    toggleRow("Hide FinderTerminal in Mission Control", $hideInMissionControl)
+                }
+
+                section("Updates") {
+                    toggleRow("Check for updates", $checkForUpdates)
+                        .onChange(of: checkForUpdates) { _, on in
+                            if on { UpdateChecker.shared.checkIfDue() }
+                        }
+                    rowDivider
                     HStack(spacing: 8) {
-                        // .secondary, not the .tertiary this window uses for
-                        // hints: this line carries the answer the user came for,
-                        // and tertiary measures 2.25:1 on this background, under
-                        // the 4.5:1 WCAG AA wants.
+                        // .secondary, not .tertiary: this line carries the answer
+                        // the user came for, and tertiary measures 2.25:1 on this
+                        // background, under the 4.5:1 WCAG AA wants.
                         Text(updateStatus)
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
@@ -146,8 +117,8 @@ struct SettingsView: View {
                         }
                         .disabled(UpdateChecker.shared.status == .checking)
                     }
+                    .padding(.vertical, 10)
                 }
-                .frame(maxWidth: 340)
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -155,7 +126,7 @@ struct SettingsView: View {
                 Color.clear.preference(key: ContentHeightKey.self, value: geo.size.height)
             })
         }
-        .frame(minWidth: 360, minHeight: 260)
+        .frame(minWidth: 420, minHeight: 260)
         .tint(AppColors.brand)
         .onPreferenceChange(ContentHeightKey.self) { height in
             if height > 0 { onContentHeight(height) }
@@ -163,6 +134,76 @@ struct SettingsView: View {
         .onChange(of: customThemes) { _, newValue in
             AppSettings.customThemes = newValue
         }
+    }
+
+    // MARK: Grouped layout (DockFolders pattern): a title, then one rounded card of rows
+
+    private var rowDivider: some View {
+        Divider().opacity(0.5)
+    }
+
+    /// Title above a rounded card; an optional hint sits under the card.
+    private func section(_ title: String,
+                         @ViewBuilder content: () -> some View,
+                         footer: () -> String? = { nil }) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+            VStack(alignment: .leading, spacing: 0) {
+                content()
+            }
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.white.opacity(0.06)))
+            if let hint = footer() {
+                Text(hint)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
+            }
+        }
+    }
+
+    /// Label on the left, brandbook 7.2 switch on the right.
+    private func toggleRow(_ label: String, _ isOn: Binding<Bool>) -> some View {
+        HStack(spacing: 6) {
+            Text(label).font(.system(size: 13))
+            Spacer()
+            Toggle("", isOn: isOn)
+                .toggleStyle(.switch)
+                .scaleEffect(0.55)
+                .tint(AppColors.brand)
+                .labelsHidden()
+        }
+        .padding(.vertical, 6)
+    }
+
+    /// Brandbook 7.4 accordion, as one row of a card: a button header with a
+    /// rotating chevron, content below when open.
+    @ViewBuilder
+    private func accordionRow(_ title: String, expanded: Binding<Bool>,
+                              @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { expanded.wrappedValue.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(title).font(.system(size: 13))
+                    Spacer()
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(expanded.wrappedValue ? 180 : 0))
+                }
+                .expandTapTarget()
+            }
+            .buttonStyle(.plain)
+            if expanded.wrappedValue {
+                content()
+            }
+        }
+        .padding(.vertical, 10)
     }
 
     /// The Updates line: the running version when there is nothing to report,
@@ -259,44 +300,6 @@ struct SettingsView: View {
             themeSelection = ThemeSelection.profile.storageValue
         }
         if expandedTheme == id { expandedTheme = nil }
-    }
-
-    /// Plain section: brandbook header (11pt semibold uppercase .secondary), no chevron.
-    @ViewBuilder
-    private func staticSection(_ title: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title.uppercased())
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.secondary)
-            content()
-        }
-    }
-
-    // MARK: Brandbook 7.4 accordion
-
-    @ViewBuilder
-    private func accordion(_ title: String, expanded: Binding<Bool>,
-                           @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) { expanded.wrappedValue.toggle() }
-            } label: {
-                HStack(spacing: 6) {
-                    Text(title.uppercased())
-                        .font(.system(size: 11, weight: .semibold))
-                    Spacer()
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 11, weight: .medium))
-                        .rotationEffect(.degrees(expanded.wrappedValue ? 180 : 0))
-                }
-                .foregroundStyle(.secondary)
-                .expandTapTarget()
-            }
-            .buttonStyle(.plain)
-            if expanded.wrappedValue {
-                content()
-            }
-        }
     }
 
     private func colorRow(_ label: String, _ hex: Binding<String>) -> some View {
