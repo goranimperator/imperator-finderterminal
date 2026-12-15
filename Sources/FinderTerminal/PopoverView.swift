@@ -246,11 +246,9 @@ struct AlertsRadios: View {
     @AppStorage(AppSettings.alertModeKey) private var alertMode = "always"
 
     var body: some View {
-        HStack(spacing: 0) {
-            RadioButton(label: "Always on", selected: alertMode == "always") { alertMode = "always" }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            RadioButton(label: "Only running processes", selected: alertMode == "busy") { alertMode = "busy" }
-                .frame(maxWidth: .infinity, alignment: .leading)
+        SegmentRow {
+            SegmentButton(label: "Always on", selected: alertMode == "always") { alertMode = "always" }
+            SegmentButton(label: "Only running processes", selected: alertMode == "busy") { alertMode = "busy" }
         }
     }
 }
@@ -260,11 +258,9 @@ struct FocusRadios: View {
     @AppStorage(AppSettings.focusKey) private var focus = "terminal"
 
     var body: some View {
-        HStack(spacing: 0) {
-            RadioButton(label: "Finder", selected: focus == "finder") { focus = "finder" }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            RadioButton(label: "FinderTerminal", selected: focus != "finder") { focus = "terminal" }
-                .frame(maxWidth: .infinity, alignment: .leading)
+        SegmentRow {
+            SegmentButton(label: "Finder", selected: focus == "finder") { focus = "finder" }
+            SegmentButton(label: "FinderTerminal", selected: focus != "finder") { focus = "terminal" }
         }
     }
 }
@@ -274,32 +270,57 @@ struct PositionRadios: View {
     @AppStorage(AppSettings.positionKey) private var position = DockSide.bottom.rawValue
 
     var body: some View {
-        HStack(spacing: 0) {
+        SegmentRow {
             ForEach(DockSide.allCases) { s in
-                RadioButton(label: s.label, selected: position == s.rawValue) { position = s.rawValue }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                SegmentButton(label: s.label, selected: position == s.rawValue) { position = s.rawValue }
             }
         }
     }
 }
 
-struct RadioButton: View {
+/// Equal-width choice buttons in one row. Exactly one is filled with the brand
+/// colour, so the current choice reads from across the room instead of from a
+/// 11 pt dot.
+struct SegmentRow<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        HStack(spacing: 6) { content() }
+    }
+}
+
+struct SegmentButton: View {
     let label: String
     let selected: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                    .font(.system(size: 11))
-                    .foregroundStyle(selected ? AppColors.brand : Color.secondary)
-                Text(label)
-                    .font(.system(size: 11))
-            }
-            .expandTapTarget()
+            Text(label)
+                .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SegmentStyle(selected: selected))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+private struct SegmentStyle: ButtonStyle {
+    let selected: Bool
+    @State private var hovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let fill: Color = selected
+            ? AppColors.brand
+            : Color.white.opacity(configuration.isPressed ? 0.20 : hovered ? 0.15 : 0.10)
+        configuration.label
+            .foregroundStyle(selected ? Color.white : Color.primary)
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(fill))
+            .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .onHover { hovered = $0 }
     }
 }
 
