@@ -27,19 +27,18 @@ final class TerminalPanel: NSPanel {
     /// Breathing room between the Finder window and the terminal body. The panel's
     /// window frame includes this transparent strip so the splitter can live in it.
     static let gap: CGFloat = 8
-    /// macOS 27 window corner radius: 17 pt, as Goran specified. An earlier
-    /// 18 came from the measurement below, which is only good to about a point.
-    /// Measured twice, not guessed. A real Finder
-    /// window captured with `screencapture -o -l<id>` has an alpha silhouette whose
-    /// corner stops curving 42 device pixels in. Rendering this same layer
-    /// (`.continuous`, masked) at 2x and measuring the identical way gives 41 px at
-    /// radius 18 and 46 px at radius 20, so 17-18 is the match. Do not reason from the
-    /// radius to the visual size: a continuous corner spreads well past its radius,
-    /// which is why the old 26 pt (macOS 26's value) read as noticeably rounder than
-    /// the window it docks to once 27 tightened the system corners.
-    private static let windowRadius: CGFloat = 17
+    /// Window corner radius, 16 pt drawn (brandbook 13: AppKit's own `_cornerRadius`
+    /// answers 16.0 for system-drawn windows and titled panels on macOS 27.3). A
+    /// plain `CALayer` corner with a solid background, so 16 clips exactly. An
+    /// earlier 17 to 18 came from reading the tip of the curve, its least stable
+    /// point. A silhouette comparison against a Finder window with a toolbar
+    /// (`screencapture -x -o -l<id>`, 2x px) put the panel 3 px tighter at 16 than
+    /// at 17, so a toolbar window may draw slightly rounder than the 16 AppKit
+    /// reports. Do not reason from the radius to the visual size: a continuous
+    /// corner spreads well past its radius.
+    private static let windowRadius: CGFloat = 16
     /// Concentric with the window radius: outer radius minus the chrome padding.
-    private static let plateRadius: CGFloat = 9
+    private static let plateRadius: CGFloat = 8
     private static let handleHeight: CGFloat = 8
     /// Hit zone for the gap splitter: the gap itself + a few points into the body.
     private static let gapHitHeight: CGFloat = 14
