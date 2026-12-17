@@ -113,7 +113,7 @@ struct PopoverContentView: View {
                 HStack(spacing: 10) {
                     Image(systemName: "arrow.down.circle.fill")
                         .font(.system(size: 16))
-                        .foregroundStyle(AppColors.brand)
+                        .foregroundStyle(Color.primary)
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Version \(update.version) is out")
                             .font(.system(size: 12, weight: .medium))

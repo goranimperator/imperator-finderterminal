@@ -93,7 +93,7 @@ struct SettingsView: View {
                 }
 
                 section("Updates") {
-                    toggleRow("Check for updates", $checkForUpdates)
+                    toggleRow("Check for updates", $checkForUpdates, tint: Color.white.opacity(0.85))
                         .onChange(of: checkForUpdates) { _, on in
                             if on { UpdateChecker.shared.checkIfDue() }
                         }
@@ -166,14 +166,15 @@ struct SettingsView: View {
     }
 
     /// Label on the left, brandbook 7.2 switch on the right.
-    private func toggleRow(_ label: String, _ isOn: Binding<Bool>) -> some View {
+    private func toggleRow(_ label: String, _ isOn: Binding<Bool>,
+                           tint: Color = AppColors.brand) -> some View {
         HStack(spacing: 6) {
             Text(label).font(.system(size: 13))
             Spacer()
             Toggle("", isOn: isOn)
                 .toggleStyle(.switch)
                 .scaleEffect(0.55)
-                .tint(AppColors.brand)
+                .tint(tint)
                 .labelsHidden()
         }
         .padding(.vertical, 6)
