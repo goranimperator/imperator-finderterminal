@@ -376,17 +376,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Menu bar + popover + about
 
-    // Brandbook 8.1 + 18.1: square status item, 18pt template icon, click opens popover.
+    // Brandbook 8.1 + 18.1: square status item, template symbol icon, click opens popover.
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
+            // Sized through the symbol configuration, not `NSImage.size`: forcing a
+            // size on a symbol image rescales it off its own alignment rect and
+            // weight, which is what made it soft and a different size from the
+            // system's own items (Hot Corners, Control Centre). The configuration
+            // keeps it a vector drawn at the menu bar's native point size.
+            let config = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .regular, scale: .medium)
             let base = NSImage(systemSymbolName: "apple.terminal", accessibilityDescription: "Imperator FinderTerminal")
                 ?? NSImage(systemSymbolName: "terminal", accessibilityDescription: "Imperator FinderTerminal")
-            // Brandbook 8.1: 18x18pt logical size, template (programmatic NSImage allowed).
-            if let img = base?.copy() as? NSImage {
-                img.size = NSSize(width: 18, height: 18)
+            if let img = base?.withSymbolConfiguration(config) {
                 img.isTemplate = true
                 button.image = img
+                button.imagePosition = .imageOnly
             }
             button.action = #selector(togglePopover)
             button.target = self
