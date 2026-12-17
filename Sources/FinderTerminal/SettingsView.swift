@@ -93,7 +93,7 @@ struct SettingsView: View {
                 }
 
                 section("Updates") {
-                    toggleRow("Check for updates", $checkForUpdates, tint: Color.white.opacity(0.85))
+                    toggleRow("Check for updates", $checkForUpdates)
                         .onChange(of: checkForUpdates) { _, on in
                             if on { UpdateChecker.shared.checkIfDue() }
                         }
