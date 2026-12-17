@@ -380,19 +380,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
-            // Sized through the symbol configuration, not `NSImage.size`: forcing a
-            // size on a symbol image rescales it off its own alignment rect and
-            // weight, which is what made it soft and a different size from the
-            // system's own items (Hot Corners, Control Centre). The configuration
-            // keeps it a vector drawn at the menu bar's native point size.
-            let config = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .regular, scale: .medium)
-            let base = NSImage(systemSymbolName: "apple.terminal", accessibilityDescription: "Imperator FinderTerminal")
-                ?? NSImage(systemSymbolName: "terminal", accessibilityDescription: "Imperator FinderTerminal")
-            if let img = base?.withSymbolConfiguration(config) {
-                img.isTemplate = true
-                button.image = img
-                button.imagePosition = .imageOnly
-            }
+            // Drawn, not an SF Symbol: the same frame as WidgetClock and HotCorners
+            // with a ">_" prompt inside, so the three share one silhouette.
+            button.image = StatusItemIcon.make()
+            button.imagePosition = .imageOnly
             button.action = #selector(togglePopover)
             button.target = self
         }

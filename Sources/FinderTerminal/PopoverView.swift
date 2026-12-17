@@ -80,10 +80,9 @@ struct PopoverContentView: View {
         VStack(spacing: 0) {
             // HEADER -- menu bar icon + name (Goran's spec; overrides brandbook 9.1)
             HStack(spacing: 8) {
-                Image(systemName: "apple.terminal")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 16, height: 16)   // same as Free Games' header sigil
+                Image(nsImage: StatusItemIcon.make(size: 16))
+                    .renderingMode(.template)
+                    .frame(width: 16, height: 16)
                 Text("Imperator FinderTerminal")
                     .font(.headline)
                 Spacer()
@@ -247,8 +246,8 @@ struct AlertsRadios: View {
 
     var body: some View {
         SegmentRow {
-            SegmentButton(label: "Always on", selected: alertMode == "always") { alertMode = "always" }
-            SegmentButton(label: "Only running processes", selected: alertMode == "busy") { alertMode = "busy" }
+            SegmentButton(label: "Always", selected: alertMode == "always") { alertMode = "always" }
+            SegmentButton(label: "Running processes", selected: alertMode == "busy") { alertMode = "busy" }
         }
     }
 }
