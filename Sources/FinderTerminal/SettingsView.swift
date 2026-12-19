@@ -405,15 +405,16 @@ private struct ThemeRowButton: View {
 /// The General section's Open at Login: the login item, read again whenever the
 /// window shows it, since the panel's footer switch can change it too.
 private struct LoginItemRow: View {
-    @State private var isEnabled = LoginItem.isEnabled
+    private let login = LaunchAtLogin.shared
 
     var body: some View {
+        let isOn = login.isEnabled
         HStack(spacing: 8) {
             Text("Open at Login").font(.system(size: 13))
             Spacer()
-            // A click goes through LoginItem.set; reading the state again below
-            // changes nothing (see LoginItem).
-            Toggle("", isOn: Binding(get: { isEnabled }, set: { isEnabled = LoginItem.set($0) }))
+            // A click goes through LaunchAtLogin.set; reading the state again below
+            // changes nothing.
+            Toggle("", isOn: Binding(get: { isOn }, set: { login.set($0) }))
                 .toggleStyle(.switch)
                 .scaleEffect(0.55, anchor: .trailing)
                 .tint(AppColors.brand)
@@ -421,9 +422,9 @@ private struct LoginItemRow: View {
         }
         .frame(height: 16)
         .padding(.vertical, 10)
-        .onAppear { isEnabled = LoginItem.isEnabled }
+        .onAppear { login.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            isEnabled = LoginItem.isEnabled
+            login.refresh()
         }
     }
 }

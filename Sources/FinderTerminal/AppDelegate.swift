@@ -40,8 +40,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             setupPopover()
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
                 guard let self, let button = self.statusItem.button else { return }
+                LaunchAtLogin.shared.refresh()
                 self.panel.show(from: button)
-                NSApp.activate(ignoringOtherApps: true)
+                NSApp.activate()
+                self.panel.makeKey()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                     print("panel-window \(self.panel.windowNumber)")
                     fflush(stdout)
@@ -363,7 +365,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func showSettings() {
         if let w = settingsWindow, w.isVisible {
             w.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
             return
         }
         let win = settingsWindow ?? {
@@ -399,7 +401,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The content callback sets the height; only the position is ours.
         if settingsWindow == nil { win.center() }
         win.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         settingsWindow = win
     }
 
@@ -466,7 +468,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                   width: size.width, height: size.height), display: false)
         }
         aboutPanel?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
     }
 
     @objc private func togglePopover() {
@@ -474,8 +476,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if panel.isShown {
             panel.close()
         } else {
+            LaunchAtLogin.shared.refresh()
             panel.show(from: button)
-            NSApp.activate(ignoringOtherApps: true)
+            // Active and key, or AppKit draws the switches in their inactive grey and
+            // Escape goes to the app in front (brandbook 6.1).
+            NSApp.activate()
+            panel.makeKey()
         }
     }
 

@@ -1,3 +1,4 @@
+import Observation
 import SwiftUI
 import ServiceManagement
 
@@ -29,19 +30,47 @@ struct PressedButtonStyle: ButtonStyle {
 
 // MARK: - Brandbook 7.2: Launch at Login toggle
 
+/// The login item behind both Open at Login switches, the panel's footer and the
+/// Settings window's General section: one observed value, so a click in either
+/// place shows in the other at once (brandbook 7.2).
+@MainActor
+@Observable
+final class LaunchAtLogin {
+    static let shared = LaunchAtLogin()
+
+    private(set) var isEnabled = SMAppService.mainApp.status == .enabled
+
+    func refresh() {
+        isEnabled = SMAppService.mainApp.status == .enabled
+    }
+
+    /// The click, and the only path that writes: never onChange, whose firing on a
+    /// read would unregister a login item the user had only switched off in System
+    /// Settings, which is how Imperator HotCorners found it.
+    func set(_ enabled: Bool) {
+        isEnabled = enabled   // the switch follows the click at once
+        let service = SMAppService.mainApp
+        do {
+            if enabled { try service.register() } else { try service.unregister() }
+        } catch {}
+        // A login item switched off in System Settings needs the user's approval there.
+        if enabled, service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+        refresh()   // what macOS did, not what was asked
+    }
+}
+
 struct LaunchAtLoginToggle: View {
-    @State private var isEnabled = SMAppService.mainApp.status == .enabled
+    private let login = LaunchAtLogin.shared
 
     var body: some View {
-        // Brandbook 7.2: 8pt from the label to the drawn switch. Scaled from its
-        // centre, the switch left 12pt of its 54pt layout box empty on the
+        let isOn = login.isEnabled
+        // Brandbook 7.2: 8pt from the label to the drawn switch, scaled from the
         // label's side.
         HStack(spacing: 8) {
             Text("Open at Login")
                 .font(.caption)
-            // A binding with an action, not onChange: reading the state again
-            // (below) must never register or unregister anything.
-            Toggle("", isOn: Binding(get: { isEnabled }, set: { isEnabled = LoginItem.set($0) }))
+            // A binding with an action, never onChange: the click is the only write.
+            Toggle("", isOn: Binding(get: { isOn }, set: { login.set($0) }))
                 .toggleStyle(.switch)
                 .scaleEffect(0.55, anchor: .leading)
                 .tint(AppColors.brand)
@@ -49,35 +78,11 @@ struct LaunchAtLoginToggle: View {
         }
         // The switch keeps a 24pt layout height; the row is held to 16pt (7.2).
         .frame(height: 16)
-        // The Settings window has the same switch, so read the state again
-        // whenever the panel can show it.
-        .onAppear { isEnabled = LoginItem.isEnabled }
+        // Login Items can change in System Settings: read macOS again whenever it shows.
+        .onAppear { login.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            isEnabled = LoginItem.isEnabled
+            login.refresh()
         }
-    }
-}
-
-/// The login item, shared by the panel's footer and the Settings window's
-/// General section.
-///
-/// Both switches read the state again whenever they are shown, so they change it
-/// only through `set`, called from a click, never from `onChange`: an onChange
-/// fired by that read would unregister a login item the user had only switched
-/// off in System Settings, which is how Imperator HotCorners found it.
-enum LoginItem {
-    static var isEnabled: Bool { SMAppService.mainApp.status == .enabled }
-
-    /// Registers or unregisters, then reports what macOS did. A login item
-    /// switched off in System Settings needs the user's approval there, so that
-    /// pane opens.
-    static func set(_ on: Bool) -> Bool {
-        let service = SMAppService.mainApp
-        do {
-            if on { try service.register() } else { try service.unregister() }
-        } catch {}
-        if on, service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
-        return isEnabled
     }
 }
 
