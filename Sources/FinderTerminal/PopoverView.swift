@@ -5,13 +5,6 @@ import ServiceManagement
 
 enum AppColors {
     static let brand = Color(red: 0xa0/255.0, green: 0x18/255.0, blue: 0x18/255.0)
-    static let brandFaded = brand.opacity(0.25)
-    static let accent = Color(red: 0.43, green: 0.05, blue: 0.05)
-    static let badgeRed = Color(red: 0xD9/255.0, green: 0x33/255.0, blue: 0x33/255.0)
-    static let error = Color(red: 0.9, green: 0.3, blue: 0.3)
-
-    static let brandNS = NSColor(red: 0xa0/255.0, green: 0x18/255.0, blue: 0x18/255.0, alpha: 1.0)
-    static let backgroundNS = NSColor(red: 0.04, green: 0.04, blue: 0.04, alpha: 1)
 }
 
 // MARK: - Brandbook 2.7: View extensions
@@ -22,20 +15,15 @@ extension View {
     }
 }
 
-// MARK: - Brandbook 7.1: HoverButton
+// MARK: - Brandbook 7.1: PressedButtonStyle
 
-struct HoverButton<Label: View>: View {
-    let action: () -> Void
-    @ViewBuilder let label: () -> Label
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) { label() }
-            .buttonStyle(.plain)
+/// Full opacity at rest, 0.7 only while pressed. No hover state anywhere: no
+/// tint, no dimming, no animation.
+struct PressedButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
             .foregroundStyle(.primary)
-            .opacity(isHovered ? 1.0 : 0.45)
-            .animation(.easeInOut(duration: 0.2), value: isHovered)
-            .onHover { isHovered = $0 }
+            .opacity(configuration.isPressed ? 0.7 : 1.0)
     }
 }
 
@@ -43,29 +31,53 @@ struct HoverButton<Label: View>: View {
 
 struct LaunchAtLoginToggle: View {
     @State private var isEnabled = SMAppService.mainApp.status == .enabled
-    @State private var isHovered = false
 
     var body: some View {
-        HStack(spacing: 6) {
+        // Brandbook 7.2: 8pt from the label to the drawn switch. Scaled from its
+        // centre, the switch left 12pt of its 54pt layout box empty on the
+        // label's side.
+        HStack(spacing: 8) {
             Text("Open at Login")
                 .font(.caption)
-            Toggle("", isOn: $isEnabled)
+            // A binding with an action, not onChange: reading the state again
+            // (below) must never register or unregister anything.
+            Toggle("", isOn: Binding(get: { isEnabled }, set: { isEnabled = LoginItem.set($0) }))
                 .toggleStyle(.switch)
-                .scaleEffect(0.55)
+                .scaleEffect(0.55, anchor: .leading)
                 .tint(AppColors.brand)
                 .labelsHidden()
-                .onChange(of: isEnabled) { _, newValue in
-                    do {
-                        if newValue { try SMAppService.mainApp.register() }
-                        else { try SMAppService.mainApp.unregister() }
-                    } catch {
-                        isEnabled = SMAppService.mainApp.status == .enabled
-                    }
-                }
         }
-        .opacity(isHovered ? 1.0 : 0.45)
-        .animation(.easeInOut(duration: 0.2), value: isHovered)
-        .onHover { isHovered = $0 }
+        // The switch keeps a 24pt layout height; the row is held to 16pt (7.2).
+        .frame(height: 16)
+        // The Settings window has the same switch, so read the state again
+        // whenever the panel can show it.
+        .onAppear { isEnabled = LoginItem.isEnabled }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            isEnabled = LoginItem.isEnabled
+        }
+    }
+}
+
+/// The login item, shared by the panel's footer and the Settings window's
+/// General section.
+///
+/// Both switches read the state again whenever they are shown, so they change it
+/// only through `set`, called from a click, never from `onChange`: an onChange
+/// fired by that read would unregister a login item the user had only switched
+/// off in System Settings, which is how Imperator HotCorners found it.
+enum LoginItem {
+    static var isEnabled: Bool { SMAppService.mainApp.status == .enabled }
+
+    /// Registers or unregisters, then reports what macOS did. A login item
+    /// switched off in System Settings needs the user's approval there, so that
+    /// pane opens.
+    static func set(_ on: Bool) -> Bool {
+        let service = SMAppService.mainApp
+        do {
+            if on { try service.register() } else { try service.unregister() }
+        } catch {}
+        if on, service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+        return isEnabled
     }
 }
 
@@ -78,11 +90,16 @@ struct PopoverContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // HEADER -- menu bar icon + name (Goran's spec; overrides brandbook 9.1)
+            // HEADER -- the app's own glyph and the name, nothing else (9.1)
             HStack(spacing: 8) {
                 Image(nsImage: StatusItemIcon.make(size: 16))
                     .renderingMode(.template)
+                    .foregroundStyle(.white)
                     .frame(width: 16, height: 16)
+                    // Brandbook 9.1: the frame glyph is drawn 1pt inside its 16pt
+                    // image on each side (measured on a capture); pulled out so it
+                    // sits 16pt from the panel edge and 8pt from the name as drawn.
+                    .padding(.horizontal, -1)
                 Text("Imperator FinderTerminal")
                     .font(.headline)
                 Spacer()
@@ -102,7 +119,9 @@ struct PopoverContentView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
+            // Brandbook 4.1: every band 16pt at the sides, 12pt above and below.
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
 
             // Only present when GitHub has a newer release than this build.
             // Sits above the footer so it reads as news about the app rather
@@ -110,24 +129,26 @@ struct PopoverContentView: View {
             if let update = UpdateChecker.shared.available {
                 Divider()
 
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     Image(systemName: "arrow.down.circle.fill")
-                        .font(.system(size: 16))
+                        .resizable()
+                        .frame(width: 16, height: 16)
                         .foregroundStyle(Color.primary)
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Version \(update.version) is out")
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.system(size: 13))
                         Text("You have \(UpdateChecker.currentVersion)")
-                            .font(.system(size: 10))
+                            .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    HoverButton(action: { UpdateChecker.open(update.page) }) {
+                    Button(action: { UpdateChecker.open(update.page) }) {
                         Text("Download").font(.caption)
                     }
+                    .buttonStyle(PressedButtonStyle())
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+                .padding(.vertical, 12)
             }
 
             Divider()
@@ -136,22 +157,25 @@ struct PopoverContentView: View {
             HStack {
                 LaunchAtLoginToggle()
                 Spacer()
-                HoverButton(action: onShowSettings) {
+                Button(action: onShowSettings) {
                     HStack(spacing: 4) {
                         Image(systemName: "gear")
                         Text("Settings")
                     }
                     .font(.caption)
                 }
-                HoverButton(action: onShowAbout) {
+                .buttonStyle(PressedButtonStyle())
+                Button(action: onShowAbout) {
                     Text("About").font(.caption)
                 }
-                HoverButton(action: { NSApp.terminate(nil) }) {
+                .buttonStyle(PressedButtonStyle())
+                Button(action: { NSApp.terminate(nil) }) {
                     Text("Quit").font(.caption)
                 }
+                .buttonStyle(PressedButtonStyle())
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.vertical, 12)
         }
         // Brandbook 5.1: standard popover width 340pt, height content-driven.
         .frame(width: 340)
@@ -168,7 +192,8 @@ struct PopoverContentView: View {
 
 // MARK: - Shared settings controls (popover + Settings window)
 
-/// Current shortcut row (read-only badge) + "Change Keyboard Shortcut" recorder.
+/// The shortcut row: the label, and the keys on a red button (brandbook 7.1's
+/// primary button, compact). A click records a new shortcut; Esc cancels.
 struct ShortcutSettings: View {
     @AppStorage(AppSettings.hotkeyKeyCodeKey) private var hotkeyCode = 10
     @AppStorage(AppSettings.hotkeyModifiersKey) private var hotkeyMods = 256 | 2048
@@ -176,45 +201,38 @@ struct ShortcutSettings: View {
     @State private var recordMonitor: Any?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text("Keyboard Shortcut")
-                    .font(.system(size: 13))
-                Spacer()
-                shortcutBadge(isRecording
-                              ? "Type shortcut…"
-                              : Hotkey.display(keyCode: UInt32(hotkeyCode),
-                                               modifiers: UInt32(hotkeyMods)))
-            }
-
-            // Record a new one: click, then press the combo (Esc cancels).
-            HoverButton(action: { isRecording ? stopRecording() : startRecording() }) {
-                HStack(spacing: 6) {
-                    Image(systemName: "square.and.pencil")
-                    Text(isRecording ? "Press keys… (Esc to cancel)" : "Change Keyboard Shortcut")
-                }
-                .font(.system(size: 12))
-                .foregroundStyle(isRecording ? AppColors.brand : Color.primary)
-                .expandTapTarget()
-            }
+        HStack(spacing: 8) {
+            Text("Keyboard Shortcut")
+                .font(.system(size: 13))
+            Spacer(minLength: 8)
+            shortcutButton
         }
-        // The host may close mid-recording — release the key monitor, or it
+        // The host may close mid-recording: release the key monitor, or it
         // keeps swallowing every keyDown in the app.
         .onDisappear { stopRecording() }
     }
 
-    private func shortcutBadge(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 13).monospaced())
-            .tracking(text.count <= 4 ? 3 : 0)
-            .foregroundStyle(.secondary)
-            .padding(.leading, 9)
-            .padding(.trailing, 6)
-            .padding(.vertical, 5)
-            .overlay(
-                RoundedRectangle(cornerRadius: 5)
-                    .stroke(Color.secondary.opacity(0.4), lineWidth: 0.5)
-            )
+    /// Red with the keys on it; grey while it listens for new ones, so the state
+    /// reads without a second line.
+    private var shortcutButton: some View {
+        let text = isRecording
+            ? "Press keys"
+            : Hotkey.display(keyCode: UInt32(hotkeyCode), modifiers: UInt32(hotkeyMods))
+        return Button(action: { isRecording ? stopRecording() : startRecording() }) {
+            Text(text)
+                .font(.system(size: 12, weight: .semibold))
+                .tracking(text.count <= 4 ? 3 : 0)
+                .foregroundStyle(Color.white)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(isRecording ? Color.white.opacity(0.10) : AppColors.brand)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+        .buttonStyle(PressedButtonStyle())
+        .help(isRecording ? "Press the new shortcut. Esc cancels." : "Click, then press a new shortcut")
     }
 
     private func startRecording() {
@@ -296,7 +314,7 @@ struct SegmentButton: View {
     var body: some View {
         Button(action: action) {
             Text(label)
-                .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                .font(.system(size: 12, weight: .semibold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
                 .frame(maxWidth: .infinity)
@@ -307,26 +325,35 @@ struct SegmentButton: View {
     }
 }
 
+/// Brandbook 7.20: 6pt corner, no hover, 0.20 while pressed.
 private struct SegmentStyle: ButtonStyle {
     let selected: Bool
-    @State private var hovered = false
 
     func makeBody(configuration: Configuration) -> some View {
         let fill: Color = selected
             ? AppColors.brand
-            : Color.white.opacity(configuration.isPressed ? 0.20 : hovered ? 0.15 : 0.10)
+            : Color.white.opacity(configuration.isPressed ? 0.20 : 0.10)
         configuration.label
             .foregroundStyle(selected ? Color.white : Color.primary)
-            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(fill))
-            .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-            .onHover { hovered = $0 }
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(fill))
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 }
 
 // MARK: - Brandbook 10.3: About view
 
 struct AboutView: View {
-    @State private var linkHovered = false
+    /// The bundle's own icon, loaded by name rather than through
+    /// `NSApp.applicationIconImage`, which returns an empty image in an
+    /// LSUIElement app: SwiftUI then lays the panel out short with no icon.
+    private static var iconImage: NSImage {
+        if let named = NSImage(named: "AppIcon") { return named }
+        if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+           let fromFile = NSImage(contentsOf: url) {
+            return fromFile
+        }
+        return NSApp.applicationIconImage
+    }
 
     private var version: String {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
@@ -341,7 +368,7 @@ struct AboutView: View {
 
     var body: some View {
         VStack(alignment: .center, spacing: 12) {
-            Image(nsImage: NSApp.applicationIconImage)
+            Image(nsImage: Self.iconImage)
                 .resizable()
                 .interpolation(.high)
                 .frame(width: 64, height: 64)
@@ -353,14 +380,18 @@ struct AboutView: View {
             Text(copyright)
                 .font(.caption)
                 .foregroundStyle(.tertiary)
-            Text("goranimperator.com")
-                .font(.caption)
-                .foregroundStyle(AppColors.brand)
-                .underline(linkHovered)
-                .onHover { linkHovered = $0 }
-                .onTapGesture {
-                    NSWorkspace.shared.open(URL(string: "https://www.goranimperator.com")!)
-                }
+            // Brandbook 10.3: grey like the version line, never red, never
+            // underlined, no hover. A Button, not a Link: a Link turns the
+            // pointer into a pointing hand, and 7.16 keeps the system arrow.
+            Button {
+                NSWorkspace.shared.open(URL(string: "https://www.goranimperator.com")!)
+            } label: {
+                Text("www.goranimperator.com")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(PressedButtonStyle())
+            .help("Open www.goranimperator.com")
         }
         .padding(24)
         .frame(width: 300, height: 260)

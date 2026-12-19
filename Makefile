@@ -2,19 +2,12 @@ APP_NAME = Imperator FinderTerminal
 BUNDLE   = build/$(APP_NAME).app
 DIST     = dist
 ZIP      = $(DIST)/Imperator-FinderTerminal-$(VERSION).zip
-BUILD_NUMBER = $(shell git rev-list --count HEAD)
-# What `release` stamps, and it is not BUILD_NUMBER. `release` makes one commit
-# before it tags, but every use of BUILD_NUMBER in that target expands BEFORE
-# that commit exists — so the number counts every commit except the release's
-# own, and the build the tag points at claims to be one older than it is.
-# Shipped that way three times: v1.0.0 carries 21 against 22 commits, v1.0.1
-# carries 23 against 24, v1.0.2 carries 25 against 26. Same count plus the
-# commit `release` is about to make.
-RELEASE_BUILD_NUMBER = $(shell git rev-list --count HEAD | awk '{print $$1 + 1}')
 # Optional lead sentence for the release notes, e.g. NOTES="Fixes the ... bug."
 NOTES ?=
+# The GitHub release notes; `release` and `check-version` come from imperator.mk.
+RELEASE_NOTES = $(NOTES)A keyboard-triggered terminal that docks beside the frontmost real Finder window. Requires macOS 14 or later, Apple silicon; built and tested on macOS 26 and 27 only. Accessibility, Automation and Input Monitoring have to be granted in System Settings. Self-signed and not notarized, so Gatekeeper blocks the first launch, offering only Move to Trash and Done: click Done, then run \`xattr -dr com.apple.quarantine \"/Applications/$(APP_NAME).app\"\`. A downloaded update meets the same prompt, so run it again after updating.
 
-.PHONY: all release-build install clean dist release check-version
+.PHONY: all release-build install clean dist readme-screenshot
 
 # Everything routes through build.sh -- it is the single build recipe.
 all:
@@ -34,8 +27,24 @@ install: release-build
 clean:
 	rm -rf build .build
 
-check-version:
-	@test -n "$(VERSION)" || { echo "Usage: make $(MAKECMDGOALS) VERSION=x.y.z"; exit 1; }
+# Replace the README's two pictures with the real panel and the real Settings
+# window, each captured from its own window. The copy started here opens the
+# panel, then Settings, and sets up nothing else: no hotkey, no terminal, no
+# update check. The terminal that runs it needs Screen Recording, because
+# screencapture -l does the capture.
+readme-screenshot: release-build
+	@"$(BUNDLE)/Contents/MacOS/FinderTerminal" --readme-screenshot > build/readme-shot.log & \
+	pid=$$!; \
+	for i in $$(seq 1 20); do sleep 0.5; grep -q panel-window build/readme-shot.log && break; done; \
+	win=$$(sed -n 's/^panel-window //p' build/readme-shot.log); \
+	if [ -z "$$win" ]; then kill $$pid; echo "no panel window reported"; exit 1; fi; \
+	screencapture -x -o -l $$win Resources/screenshot-menubar.png; \
+	for i in $$(seq 1 20); do sleep 0.5; grep -q settings-window build/readme-shot.log && break; done; \
+	set=$$(sed -n 's/^settings-window //p' build/readme-shot.log); \
+	if [ -z "$$set" ]; then kill $$pid; echo "no settings window reported"; exit 1; fi; \
+	screencapture -x -o -l $$set Resources/screenshot-settings.png; \
+	kill $$pid; \
+	echo "Saved: Resources/screenshot-menubar.png (window $$win), Resources/screenshot-settings.png (window $$set)"
 
 # Build a distributable zip. Signed with the same "Imperator Dev" identity as a
 # local build: the designated requirement then pins that certificate instead of
@@ -54,21 +63,4 @@ dist: check-version release-build
 	ditto -c -k --sequesterRsrc --keepParent "$(BUNDLE)" "$(ZIP)"
 	@echo "Packaged: $(ZIP)"
 
-# Bump version, commit, tag, push, publish the GitHub release with the zip attached.
-release: check-version
-	@git diff --quiet && git diff --cached --quiet || { echo "Working tree dirty -- commit first."; exit 1; }
-	/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(VERSION)" Resources/Info.plist
-	/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(RELEASE_BUILD_NUMBER)" Resources/Info.plist
-	# Handed down explicitly, so the zip and the source plist agree. `dist` on its
-	# own is a test build that makes no commit, and there its plain count is right.
-	$(MAKE) dist VERSION=$(VERSION) BUILD_NUMBER=$(RELEASE_BUILD_NUMBER)
-	git add Resources/Info.plist
-	git commit -m "Release v$(VERSION)"
-	git tag -a v$(VERSION) -m "$(APP_NAME) $(VERSION)"
-	git push origin HEAD
-	git push origin v$(VERSION)
-	gh release create v$(VERSION) \
-		--title "$(APP_NAME) $(VERSION)" \
-		--notes "$(NOTES)A keyboard-triggered terminal that docks beside the frontmost real Finder window. Requires macOS 14 or later, Apple silicon; built and tested on macOS 26 and 27 only. Accessibility, Automation and Input Monitoring have to be granted in System Settings. Self-signed and not notarized, so Gatekeeper blocks the first launch, offering only Move to Trash and Done: click Done, then run \`xattr -dr com.apple.quarantine \"/Applications/$(APP_NAME).app\"\`. A downloaded update meets the same prompt, so run it again after updating." \
-		"$(ZIP)#$(APP_NAME) $(VERSION) (macOS)"
-	@echo "Released v$(VERSION)"
+include imperator.mk

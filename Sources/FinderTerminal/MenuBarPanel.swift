@@ -4,32 +4,22 @@ import SwiftUI
 /// The menu bar panel, drawn by the app rather than by `NSPopover`.
 ///
 /// `NSPopover` draws its own frame and gives no way to set the radius, and
-/// neither of the two frames it draws is the one macOS uses in the menu bar. On
+/// neither of the two frames it draws is the one macOS uses in the menu bar: on
 /// macOS 27 a binary stamped `sdk 27.0` gets a 26.25 pt squircle, and one
-/// stamped `sdk 14.0` gets a 9.5 pt circular corner. The system's own menu bar
-/// panel is neither: Control Centre's Wi-Fi panel, captured with
-/// `screencapture -o -l` and fitted on its bottom corner, measures 17.50 pt at
-/// 309 x 290 drawn points. A plain titled window measures 17.25 by the same
-/// method, so a menu bar panel is a window corner rather than a popover one.
-///
-/// Drawing the surface here is the only way to land on that number.
+/// stamped `sdk 14.0` a 9.5 pt circular corner. Drawing the surface here is the
+/// only way to land on the system's own corner.
 final class MenuBarPanel: NSPanel {
-    /// Set so the panel *draws* the corner macOS draws.
+    /// The corner macOS 27.3 draws on its own menu bar panels: continuous, 16.75
+    /// pt (brandbook 6.1).
     ///
-    /// The target is Control Centre's Wi-Fi panel on macOS 27: captured with
-    /// `screencapture -o -l` and fitted on its bottom corner, it measures 35.0
-    /// device pixels, 17.50 pt, rms 0.38. A plain titled window measures 17.25
-    /// by the same method, so a menu bar panel is a window corner rather than a
-    /// popover one: `NSPopover` draws 26.25 pt from a binary stamped
-    /// `sdk 27.0` and 9.5 pt from one stamped `sdk 14.0`, and neither is this.
-    ///
-    /// 18.25 rather than 17.5 because `NSVisualEffectView` blends its edge, so
-    /// the drawn corner measures about 0.75 pt tighter than the radius asked
-    /// for. Measured both ways on this app's own panel: at 17.5 it drew 16.75,
-    /// at 18.25 it draws 17.50, which is the Wi-Fi panel exactly.
-    ///
-    /// Circular, not `.continuous`. The Wi-Fi panel fits a circle at n=2.2.
-    static let cornerRadius: CGFloat = 18.25
+    /// Measured on 2026-12-19 off Control Centre's Sound panel, captured alone
+    /// with `screencapture -o -l` and read on its alpha silhouette: test panels
+    /// drawn with continuous corners match it within 0.24 px rms at 16.75, the
+    /// best of 14 to 21 pt, and no circular radius comes within 0.7 px. This
+    /// panel's own capture reads exactly the radius set here, so nothing is
+    /// added for the effect view. Until then it was 18.25 circular, fitted on
+    /// macOS 27.0's Wi-Fi panel.
+    static let cornerRadius: CGFloat = 16.75
     /// Gap between the menu bar and the panel's top edge.
     private static let menuBarGap: CGFloat = 2
 
@@ -91,11 +81,11 @@ final class MenuBarPanel: NSPanel {
         container.state = .active
         container.wantsLayer = true
         // No arrow, and therefore no mask path to build: macOS 27 does not put
-        // one on its own menu bar panels. Control Centre's Wi-Fi panel is a
-        // plain rounded rectangle under the item, so this is a layer corner on
-        // the effect view and nothing more.
+        // one on its own menu bar panels. Control Centre's panels are plain
+        // rounded rectangles under the item, so this is a layer corner on the
+        // effect view and nothing more: continuous, as theirs is.
         container.layer?.cornerRadius = Self.cornerRadius
-        container.layer?.cornerCurve = .circular
+        container.layer?.cornerCurve = .continuous
         container.layer?.masksToBounds = true
 
         host.translatesAutoresizingMaskIntoConstraints = false

@@ -31,6 +31,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.set(0, forKey: "AppleAccentColor")
         ProcessInfo.processInfo.setValue("Imperator FinderTerminal", forKey: "processName")
 
+        // `make readme-screenshot` starts a second copy with --readme-screenshot.
+        // It opens the panel, then the Settings window, prints each window's
+        // number for `screencapture -l`, and sets up nothing else: no hotkey, no
+        // terminal, no observers, no update check, no Accessibility prompt.
+        if CommandLine.arguments.contains("--readme-screenshot") {
+            setupStatusItem()
+            setupPopover()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                guard let self, let button = self.statusItem.button else { return }
+                self.panel.show(from: button)
+                NSApp.activate(ignoringOtherApps: true)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    print("panel-window \(self.panel.windowNumber)")
+                    fflush(stdout)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                        self.panel.close()
+                        self.showSettings()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                            if let window = self.settingsWindow {
+                                print("settings-window \(window.windowNumber)")
+                                fflush(stdout)
+                            }
+                        }
+                    }
+                }
+            }
+            return
+        }
+
         // Bound every Accessibility call this process makes. Against an app that
         // has stopped responding, one AX read blocks for about 1.5 s by default
         // and 0.14 s with a 0.1 s limit (measured against a frozen test app), and
@@ -339,15 +368,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let win = settingsWindow ?? {
             // Height is set from the content's measured height (see below); this
-            // is only the size before the first layout pass. Width is fixed —
+            // is only the size before the first layout pass. Width is fixed:
             // single column.
+            // Brandbook 6.4: a Settings window is a fixed size and scrolls; the
+            // user does not resize it. The height still follows the content.
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 400),
-                             styleMask: [.titled, .closable, .resizable, .miniaturizable],
+                             styleMask: [.titled, .closable, .miniaturizable],
                              backing: .buffered, defer: false)
             w.isReleasedWhenClosed = false
-            w.minSize = NSSize(width: 420, height: 260)
-            w.maxSize = NSSize(width: 420, height: 2000)
-            // Just above the floating terminal panel — settings must never end up behind it.
+            // Just above the floating terminal panel: settings must never end up behind it.
             w.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
             return w
         }()
@@ -428,7 +457,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             aboutPanel = panel
         }
         // True screen center on every open (center() sits high, near the menu
-        // bar). Compute from the fixed content size — the live frame is not
+        // bar). Compute from the fixed content size: the live frame is not
         // laid out yet on the first open and reads as zero.
         if let panel = aboutPanel, let screen = NSScreen.main {
             let f = screen.frame

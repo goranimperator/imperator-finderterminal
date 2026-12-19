@@ -10,7 +10,7 @@ every native view keeps working (icon, list, **column**, **gallery**). The app s
 window, attaches a themed terminal in the freed space, and keeps the two pointed at the same folder.
 
 <p align="center">
-  <img src="Resources/screenshot-menubar.png" width="353" alt="The menu bar panel">
+  <img src="Resources/screenshot-menubar.png" width="340" alt="The menu bar panel">
   &nbsp;&nbsp;
   <img src="Resources/screenshot-settings.png" width="240" alt="The Settings window">
 </p>
@@ -92,7 +92,9 @@ opens one and docks to it.
 Everything else lives behind the menu bar icon: theme, custom themes, keyboard shortcut, font size,
 dock side (top / right / bottom / left), which window keeps focus when the terminal opens, whether
 the close warning always shows or only when a process is running, whether the terminal is hidden
-in Mission Control so only the Finder window appears there, and whether the app checks for updates.
+in Mission Control so only the Finder window appears there, whether it opens at login, and whether
+the app checks for updates. The keyboard shortcut is the red button showing the keys: click it,
+then press the new combination (Esc cancels).
 
 ## Theme
 
@@ -182,10 +184,22 @@ release with the zip attached:
 make release VERSION=x.y.z
 ```
 
-Requires the [GitHub CLI](https://cli.github.com) (`brew install gh`, then `gh auth login`) and a
-clean working tree. Tags are plain semver; the app name lives in the release title.
+Requires the [GitHub CLI](https://cli.github.com) (`brew install gh`, then `gh auth login`).
+Everything is checked before anything changes: a clean working tree, the branch `main`, a version
+`x.y.z` or `x.y.z.w` newer than the last tag, `gh` signed in, and neither the tag nor the release
+already there. The `check-version` and `release` targets live in `imperator.mk`, the release part
+every Imperator app shares. Tags are `v` plus the version (`v1.0.0`, or `v1.0.0.1` for a small
+fix); the app name lives in the release title.
 `CFBundleVersion` is the commit count including the release commit itself. Released builds carry the
 same `Imperator Dev` signature as local ones, so the permission grants survive an update.
+
+```bash
+make readme-screenshot
+```
+
+Replaces the two pictures at the top with the real panel and the real Settings window, each captured
+from its own window. The copy it starts sets up no hotkey and no terminal. The terminal that runs it
+needs Screen Recording permission.
 
 ## Layout
 

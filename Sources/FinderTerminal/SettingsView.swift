@@ -5,7 +5,7 @@ import SwiftUI
 /// accordion headers with a rotating chevron.
 struct SettingsView: View {
     /// Reports the content's natural height so the window can size itself to it
-    /// exactly — no guessed constant to update every time a row is added, and no
+    /// exactly: no guessed constant to update every time a row is added, and no
     /// scrollbar until the accordions expand past the screen.
     var onContentHeight: (CGFloat) -> Void = { _ in }
 
@@ -21,50 +21,6 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                section("Appearance") {
-                    accordionRow("Theme", expanded: $themesExpanded) {
-                        VStack(spacing: 2) {
-                            themeRow("Terminal.app Profile", ThemeSelection.profile.storageValue)
-                            ForEach(BuiltInTheme.allCases) { t in
-                                themeRow(t.rawValue, ThemeSelection.preset(t).storageValue)
-                            }
-                        }
-                    }
-                    rowDivider
-                    accordionRow("Custom themes", expanded: $customExpanded) {
-                        if customThemes.isEmpty {
-                            Text("No custom themes yet.")
-                                .font(.system(size: 12))
-                                .foregroundStyle(.tertiary)
-                        }
-                        ForEach($customThemes) { $theme in
-                            customThemeRow($theme)
-                        }
-                        HoverButton(action: addTheme) {
-                            HStack(spacing: 4) {
-                                Image(systemName: "plus.circle")
-                                Text(customThemes.isEmpty ? "Create Custom Theme" : "Add Theme")
-                            }
-                            .font(.system(size: 12))
-                        }
-                        .padding(.top, 2)
-                    }
-                    rowDivider
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 8) {
-                            Text("Font size").font(.system(size: 13))
-                            Spacer()
-                            Text(fontSize <= 0 ? "Auto" : "\(Int(fontSize)) pt")
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                        SettingsSlider(value: $fontSize, range: 0...24, step: 1)
-                    }
-                    .padding(.vertical, 10)
-                } footer: {
-                    "Auto follows the Terminal.app profile size."
-                }
-
                 section("Keyboard") {
                     ShortcutSettings()
                         .padding(.vertical, 12)
@@ -92,6 +48,56 @@ struct SettingsView: View {
                     toggleRow("Hide FinderTerminal in Mission Control", $hideInMissionControl)
                 }
 
+                section("Appearance") {
+                    accordionRow("Theme", expanded: $themesExpanded) {
+                        VStack(spacing: 2) {
+                            themeRow("Terminal.app Profile", ThemeSelection.profile.storageValue)
+                            ForEach(BuiltInTheme.allCases) { t in
+                                themeRow(t.rawValue, ThemeSelection.preset(t).storageValue)
+                            }
+                        }
+                    }
+                    rowDivider
+                    accordionRow("Custom themes", expanded: $customExpanded) {
+                        if customThemes.isEmpty {
+                            // .secondary: tertiary measures 2.25:1 on this background.
+                            Text("No custom themes yet.")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach($customThemes) { $theme in
+                            customThemeRow($theme)
+                        }
+                        Button(action: addTheme) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "plus.circle")
+                                Text(customThemes.isEmpty ? "Create Custom Theme" : "Add Theme")
+                            }
+                            .font(.caption)
+                        }
+                        .buttonStyle(PressedButtonStyle())
+                        .padding(.top, 2)
+                    }
+                    rowDivider
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            Text("Font size").font(.system(size: 13))
+                            Spacer()
+                            Text(fontSize <= 0 ? "Auto" : "\(Int(fontSize)) pt")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        SettingsSlider(value: $fontSize, range: 0...24, step: 1)
+                    }
+                    .padding(.vertical, 10)
+                } footer: {
+                    "Auto follows the Terminal.app profile size."
+                }
+
+                section("General") {
+                    LoginItemRow()
+                }
+
                 section("Updates") {
                     toggleRow("Check for updates", $checkForUpdates)
                         .onChange(of: checkForUpdates) { _, on in
@@ -107,14 +113,16 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                         Spacer()
                         if let update = UpdateChecker.shared.available {
-                            HoverButton(action: { UpdateChecker.open(update.page) }) {
+                            Button(action: { UpdateChecker.open(update.page) }) {
                                 Text("Download").font(.caption)
                             }
+                            .buttonStyle(PressedButtonStyle())
                         }
                         // Runs even with the switch off: asking is explicit.
-                        HoverButton(action: { Task { await UpdateChecker.shared.check() } }) {
+                        Button(action: { Task { await UpdateChecker.shared.check() } }) {
                             Text("Check Now").font(.caption)
                         }
+                        .buttonStyle(PressedButtonStyle())
                         .disabled(UpdateChecker.shared.status == .checking)
                     }
                     .padding(.vertical, 10)
@@ -165,19 +173,22 @@ struct SettingsView: View {
         }
     }
 
-    /// Label on the left, brandbook 7.2 switch on the right.
+    /// Label on the left, brandbook 7.2 switch on the right: scaled from its
+    /// trailing edge so the drawn switch lands on the card's padding, in a row
+    /// held to 16pt with the same 10pt above and below as every other row.
     private func toggleRow(_ label: String, _ isOn: Binding<Bool>,
                            tint: Color = AppColors.brand) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             Text(label).font(.system(size: 13))
             Spacer()
             Toggle("", isOn: isOn)
                 .toggleStyle(.switch)
-                .scaleEffect(0.55)
+                .scaleEffect(0.55, anchor: .trailing)
                 .tint(tint)
                 .labelsHidden()
         }
-        .padding(.vertical, 6)
+        .frame(height: 16)
+        .padding(.vertical, 10)
     }
 
     /// Brandbook 7.4 accordion, as one row of a card: a button header with a
@@ -192,10 +203,11 @@ struct SettingsView: View {
                 HStack(spacing: 6) {
                     Text(title).font(.system(size: 13))
                     Spacer()
-                    Image(systemName: "chevron.down")
+                    // Brandbook 7.4: chevron.right, turned 90 degrees when open.
+                    Image(systemName: "chevron.right")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.secondary)
-                        .rotationEffect(.degrees(expanded.wrappedValue ? 180 : 0))
+                        .rotationEffect(.degrees(expanded.wrappedValue ? 90 : 0))
                 }
                 .expandTapTarget()
             }
@@ -237,38 +249,43 @@ struct SettingsView: View {
         let isExpanded = expandedTheme == t.id
         let isActive = themeSelection == ThemeSelection.custom(t.id).storageValue
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
+            // Brandbook 7.5, a row with tools at its right: the active theme is
+            // the radio mark at the left, and a click on the mark uses the theme.
+            // The pencil opens the colours, the trash deletes, both in the text
+            // colour and always shown.
+            HStack(spacing: 8) {
+                Button {
+                    themeSelection = ThemeSelection.custom(t.id).storageValue
+                } label: {
+                    Image(systemName: isActive ? "largecircle.fill.circle" : "circle")
+                        .font(.system(size: 13))
+                        .foregroundStyle(isActive ? AppColors.brand : Color.secondary)
+                }
+                .buttonStyle(PressedButtonStyle())
+                .help(isActive ? "In use" : "Use this theme")
+                .accessibilityLabel(isActive ? "\(t.name), in use" : "Use \(t.name)")
+                Text(t.name)
+                    .font(.system(size: 13))
+                    .lineLimit(1)
+                Spacer(minLength: 8)
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         expandedTheme = isExpanded ? nil : t.id
                     }
                 } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 11, weight: .medium))
-                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                        Text(t.name)
-                            .font(.system(size: 13))
-                        if isActive {
-                            Text("ACTIVE")
-                                .font(.system(size: 9, weight: .semibold))
-                                .foregroundStyle(AppColors.brand)
-                        }
-                    }
-                    .expandTapTarget()
+                    Image(systemName: "pencil")
+                        .font(.system(size: 12))
                 }
-                .buttonStyle(.plain)
-                Spacer()
-                if !isActive {
-                    HoverButton(action: { themeSelection = ThemeSelection.custom(t.id).storageValue }) {
-                        Text("Use").font(.caption)
-                    }
-                }
-                HoverButton(action: { deleteTheme(t.id) }) {
+                .buttonStyle(PressedButtonStyle())
+                .help(isExpanded ? "Close the colours" : "Edit the colours")
+                .accessibilityLabel(isExpanded ? "Close the colours of \(t.name)" : "Edit the colours of \(t.name)")
+                Button(action: { deleteTheme(t.id) }) {
                     Image(systemName: "trash")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.red.opacity(0.7))
+                        .font(.system(size: 12))
                 }
+                .buttonStyle(PressedButtonStyle())
+                .help("Delete this theme")
+                .accessibilityLabel("Delete \(t.name)")
             }
             if isExpanded {
                 VStack(alignment: .leading, spacing: 8) {
@@ -322,7 +339,7 @@ struct SettingsView: View {
     }
 }
 
-/// Brandbook 7.3 slider: 4pt capsule track, brand fill, 14pt knob (brand red —
+/// Brandbook 7.3 slider: 4pt capsule track, brand fill, 14pt knob (brand red,
 /// Goran's spec), 20pt container, drag anywhere on the track.
 private struct SettingsSlider: View {
     @Binding var value: Double
@@ -358,13 +375,12 @@ private struct SettingsSlider: View {
     }
 }
 
-/// One selectable theme row: brandbook 7.5 — 6pt corner radius, brand-tinted
-/// hover background, checkmark on the active row.
+/// One selectable theme row: brandbook 7.5, no hover (7.1), a checkmark on the
+/// active row.
 private struct ThemeRowButton: View {
     let label: String
     let selected: Bool
     let action: () -> Void
-    @State private var hovered = false
 
     var body: some View {
         Button(action: action) {
@@ -380,14 +396,35 @@ private struct ThemeRowButton: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(hovered ? AppColors.brand.opacity(0.1) : Color.clear)
-            )
             .expandTapTarget()
         }
         .buttonStyle(.plain)
-        .onHover { hovered = $0 }
+    }
+}
+
+/// The General section's Open at Login: the login item, read again whenever the
+/// window shows it, since the panel's footer switch can change it too.
+private struct LoginItemRow: View {
+    @State private var isEnabled = LoginItem.isEnabled
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("Open at Login").font(.system(size: 13))
+            Spacer()
+            // A click goes through LoginItem.set; reading the state again below
+            // changes nothing (see LoginItem).
+            Toggle("", isOn: Binding(get: { isEnabled }, set: { isEnabled = LoginItem.set($0) }))
+                .toggleStyle(.switch)
+                .scaleEffect(0.55, anchor: .trailing)
+                .tint(AppColors.brand)
+                .labelsHidden()
+        }
+        .frame(height: 16)
+        .padding(.vertical, 10)
+        .onAppear { isEnabled = LoginItem.isEnabled }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            isEnabled = LoginItem.isEnabled
+        }
     }
 }
 

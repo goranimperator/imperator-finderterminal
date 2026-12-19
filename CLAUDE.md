@@ -10,24 +10,34 @@ make                          # Debug build into build/
 make clean                    # Remove build/ and .build/
 make dist VERSION=x.y.z       # Build + zip to dist/ -- no git or remote writes
 make release VERSION=x.y.z    # Bump Info.plist, commit, tag, push, publish GitHub release
+make readme-screenshot        # Retake the README's panel and Settings pictures
 ```
 
 Everything routes through `build.sh`: SwiftPM compile, bundle assembly, codesign. Use
-`make install` after code changes — it kills the running copy first, which is required, because a
+`make install` after code changes: it kills the running copy first, which is required, because a
 stale process keeps the old event tap alive.
 
 **Every release goes through the README first.** Not only the first one. Diff
 `$(git describe --tags --abbrev=0)..HEAD` and correct what the release made untrue: a new setting
 belongs in the settings list, a limitation the release lifted belongs in Known limits, a new source
 file belongs in the layout table. Version numbers in command examples stay `x.y.z`, never a real
-version — they read as a claim about the app otherwise. v1.0.2 shipped with Known limits still
+version, since they read as a claim about the app otherwise. v1.0.2 shipped with Known limits still
 saying the terminal could not be kept out of Mission Control, which is the thing that release added.
 The `imperator-release` skill has the full checklist.
 
-`make release` needs `gh` and a clean working tree. Tags are plain semver (`v1.0.0`); the app name
-lives in the release title. `CFBundleVersion` is the commit count INCLUDING the release commit —
-`git rev-list --count HEAD` plus one, since that commit does not exist yet when the target stamps
-the number. `RELEASE_BUILD_NUMBER` in the Makefile is the value, not `BUILD_NUMBER`.
+`check-version` and `release` come from `imperator.mk`, the release part every Imperator app
+shares, copied from the brandbook (`docs/drafts/templates/imperator.mk` in
+`imperator-apps-brandbook`); change it there, not here. It needs `gh` signed in and refuses a dirty
+tree, a branch other than `main`, a version that is not `x.y.z` or `x.y.z.w` or not newer than the
+last tag, and a tag or release that already exists. Tags are `v` plus the version (`v1.0.0`, or
+`v1.0.0.1` for a small fix); the app name lives in the release title. `CFBundleVersion` is the
+commit count INCLUDING the release commit (`RELEASE_BUILD_NUMBER` in `imperator.mk`), since that
+commit does not exist yet when the target stamps the number. `NOTES="..."` still adds a lead
+sentence to the release notes (`RELEASE_NOTES` in the Makefile).
+
+`make readme-screenshot` starts a second copy with `--readme-screenshot`, which opens the panel and
+then Settings and prints their window numbers; it sets up no hotkey, no terminal, no observers and no
+update check, so it can run beside the installed app.
 
 ## Signing
 
@@ -76,7 +86,7 @@ Key constraints learned the hard way, do not undo them:
   (15-35 ms each; the close-guard event tap shares the main run loop, so a stall there delays
   keystrokes in every app). `NSAppleScript` is created and run on that queue only.
 - Accessibility position/size writes are dropped inside a native fullscreen space. Room is made with
-  `SLSSpaceSetEdgeReservation`, and the inset must be **whole points** — a fractional value collapses
+  `SLSSpaceSetEdgeReservation`, and the inset must be **whole points**: a fractional value collapses
   the space.
 - Fullscreen transitions emit a false "window destroyed" notification. Verify with
   `WindowTracker.exists` before tearing a terminal down.
@@ -94,7 +104,7 @@ Key constraints learned the hard way, do not undo them:
   `performKeyEquivalent`: ⌘C/⌘V/⌘X/⌘A, plus ⌘K, ⌘F, ⌘G/⌘⇧G and ⌘+/⌘-/⌘0. SwiftTerm publishes find
   only as `performTextFinderAction(_:)`, which reads the action off a menu item's `tag`, so the
   panel builds an `NSMenuItem` to hand it one. Match on `charactersIgnoringModifiers`, never on
-  `keyCode` — on Goran's Swedish layout ⌘+ is keyCode 27 and keyCode 24 is a dead accent.
+  `keyCode`: on Goran's Swedish layout ⌘+ is keyCode 27 and keyCode 24 is a dead accent.
 - `build.sh` stamps `sdk 26.0`, not the newest installed SDK. Do not "upgrade" it. Stamped `27.0`,
   every `NSHostingView` in the app redraws **once** from an `@AppStorage` change and then stops for
   the rest of the process: the value is written and acted on, the owning view's body runs with the
@@ -133,5 +143,5 @@ Follows the Imperator Apps BrandBook (`github.com/goranimperator/imperator-apps-
 ## Git
 
 - `origin` -> `git@github.com:goranimperator/imperator-finderterminal.git` (the GitHub slug has no
-  hyphen before "terminal", the local directory does — GitHub's name wins)
+  hyphen before "terminal", the local directory does; GitHub's name wins)
 - Never commit or push without Goran saying so in that message
