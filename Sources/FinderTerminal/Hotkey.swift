@@ -32,7 +32,8 @@ final class Hotkey {
         RegisterEventHotKey(keyCode, modifiers, id, GetApplicationEventTarget(), 0, &ref)
     }
 
-    deinit {
+    // Isolated: the Carbon refs are main actor state, like everything in this class.
+    isolated deinit {
         if let ref { UnregisterEventHotKey(ref) }
         if let handlerRef { RemoveEventHandler(handlerRef) }
     }

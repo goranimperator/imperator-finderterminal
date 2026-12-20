@@ -217,6 +217,7 @@ needs Screen Recording permission.
 | `Sources/FinderTerminal/Hotkey.swift` | Carbon global hotkey registration |
 | `Sources/FinderTerminal/PathUtil.swift` | Path quoting and normalisation |
 | `Sources/FinderTerminal/MenuBarPanel.swift` | The menu bar panel itself: surface, corner, placement, dismissal |
+| `Sources/FinderTerminal/StatusItemIcon.swift` | The app's glyph, drawn in code, for the menu bar item and the panel header |
 | `Sources/FinderTerminal/PopoverView.swift`, `SettingsView.swift` | Menu bar panel content, Settings window, About |
 | `Sources/FinderTerminal/Settings.swift` | `UserDefaults` keys, dock sides, theme model |
 | `Sources/FinderTerminal/UpdateChecker.swift` | The daily GitHub release check and its notification |
@@ -245,7 +246,7 @@ sessions per Finder window, panel size memory.
 ## Third-party
 
 [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) by Miguel de Icaza, MIT licensed, used
-unmodified at v1.99.3 through Swift Package Manager. It was vendored with two local patches (reverse
+unmodified at v1.99.6 through Swift Package Manager. It was vendored with two local patches (reverse
 video swaps the default colors instead of inverting them, and the scroll indicator fades out when
 nothing is scrolling) until upstream shipped both fixes itself.
 

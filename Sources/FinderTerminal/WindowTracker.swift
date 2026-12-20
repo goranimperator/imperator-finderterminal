@@ -20,7 +20,7 @@ final class WindowTracker {
             .first?.processIdentifier
     }
 
-    /// True for real, user-facing Finder windows — filters out the desktop window,
+    /// True for real, user-facing Finder windows: filters out the desktop window,
     /// which Finder also reports (it spans the whole screen and must never be docked to).
     private static func isStandardWindow(_ w: AXUIElement) -> Bool {
         var subrole: CFTypeRef?
@@ -102,7 +102,7 @@ final class WindowTracker {
     }
 
     /// True while the window owns a fullscreen space. Such a window cannot be
-    /// resized through AX — the space fixes its frame — so the terminal has to
+    /// resized through AX, the space fixes its frame, so the terminal has to
     /// overlay it instead of docking beside it.
     var isFullScreen: Bool {
         guard let w = window else { return false }
@@ -153,7 +153,7 @@ final class WindowTracker {
 
     /// Grow (positive delta) or shrink (negative) the tracked window along the given
     /// edge. AX origin is top-left, so changes toward top/left also move the origin;
-    /// the opposite edge stays put — freeing space for the terminal on that side.
+    /// the opposite edge stays put: freeing space for the terminal on that side.
     func adjust(side: DockSide, by delta: CGFloat) {
         guard let w = window else { return }
         var posRef: CFTypeRef?
@@ -199,7 +199,7 @@ final class WindowTracker {
         return (v as? Bool) ?? false
     }
 
-    /// The close button's rect in AX space (top-left origin) — the same space
+    /// The close button's rect in AX space (top-left origin): the same space
     /// CGEvent reports mouse locations in, so a click can be hit-tested directly.
     func closeButtonFrame() -> CGRect? { buttonFrame(kAXCloseButtonAttribute) }
 
@@ -232,7 +232,7 @@ final class WindowTracker {
         AXUIElementPerformAction(w, kAXRaiseAction as CFString)
     }
 
-    /// Press the tracked window's close button (AX) — closes the Finder window
+    /// Press the tracked window's close button (AX): closes the Finder window
     /// exactly like clicking the red button.
     func pressCloseButton() {
         guard let w = window else { return }

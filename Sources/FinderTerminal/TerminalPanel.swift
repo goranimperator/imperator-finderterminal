@@ -3,7 +3,7 @@ import SwiftTerm
 
 /// A terminal window attached to one edge of the Finder window, styled like a real
 /// macOS window: system window-background chrome (Finder's exact color), hairline
-/// border, rounded corners and shadow. Inside sits the terminal plate — theme
+/// border, rounded corners and shadow. Inside sits the terminal plate: theme
 /// background color, its own corner radius, and inner padding before the text.
 /// The edge facing Finder carries a visible splitter pill in the gap (resizes both
 /// windows at once); the opposite edge resizes like a normal window.
@@ -18,7 +18,7 @@ final class TerminalPanel: NSPanel {
     /// Which Finder edge the panel is attached to. Set before show().
     var side: DockSide = .bottom { didSet { layoutContent() } }
 
-    /// Overlay mode (the Finder window is in a fullscreen space) — remembered so
+    /// Overlay mode (the Finder window is in a fullscreen space): remembered so
     /// a live preference change can rebuild the collection behavior.
     private var overlay = false
 
@@ -65,7 +65,7 @@ final class TerminalPanel: NSPanel {
                    styleMask: [.borderless],
                    backing: .buffered, defer: false)
         // Normal level: the panel lives in the regular window stack, slotted just
-        // above its Finder window via order(_:relativeTo:) — so anything covering
+        // above its Finder window via order(_:relativeTo:): so anything covering
         // that window covers the terminal too. It must NOT float over other apps.
         isFloatingPanel = false
         level = .normal
@@ -101,7 +101,7 @@ final class TerminalPanel: NSPanel {
 
         // Splitter in the gap between Finder and the terminal body: resizes both
         // at once. Visible pill so it can be found. The near-invisible fill makes
-        // the window own the gap pixels — macOS hit-tests borderless windows per
+        // the window own the gap pixels: macOS hit-tests borderless windows per
         // pixel, so a fully transparent gap would let clicks fall through to
         // whatever app is behind.
         gapHandle.onDrag = { [weak self] dx, dy in
@@ -146,7 +146,7 @@ final class TerminalPanel: NSPanel {
         CGColor(srgbRed: 0x1B / 255.0, green: 0x1B / 255.0, blue: 0x1B / 255.0, alpha: 1)
     }
 
-    /// Match the current theme: plate gets the theme background (opaque — it sits
+    /// Match the current theme: plate gets the theme background (opaque: it sits
     /// on solid window chrome), chrome tracks the Finder color.
     func applyTheme(_ theme: TerminalTheme) {
         container.layer?.backgroundColor = chromeColor()
@@ -236,7 +236,7 @@ final class TerminalPanel: NSPanel {
     /// key equivalents and Cmd-C/V never reach the terminal. Route them here.
     ///
     /// The same gap hides every shortcut SwiftTerm only publishes as a menu
-    /// action — clear, find, font size — so those are routed here too, to the
+    /// action, clear, find, font size, so those are routed here too, to the
     /// keys Terminal.app uses for them.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
@@ -276,7 +276,7 @@ final class TerminalPanel: NSPanel {
     /// Cmd-K: empty the screen and the scrollback with it.
     private func clearTerminal() -> Bool {
         guard let view = terminal as? TerminalView else { return false }
-        // Home, erase the screen, erase the scrollback (xterm's E3) — the bytes
+        // Home, erase the screen, erase the scrollback (xterm's E3): the bytes
         // `clear` itself sends on a current terminfo, fed to the emulator rather
         // than to the shell so a running program is not interrupted.
         view.feed(text: "\u{1b}[H\u{1b}[2J\u{1b}[3J")
@@ -319,7 +319,7 @@ final class TerminalPanel: NSPanel {
         return true
     }
 
-    /// Never let AppKit nudge the panel back on-screen — it must sit exactly in
+    /// Never let AppKit nudge the panel back on-screen: it must sit exactly in
     /// the gap beside the Finder window, even partially off-screen near the Dock.
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         frameRect
@@ -329,7 +329,7 @@ final class TerminalPanel: NSPanel {
 
     /// Overlay mode = the Finder window sits in a fullscreen space. Such a space
     /// only shows windows that opt in, and a `.normal` window never draws above
-    /// a fullscreen one — so join all spaces and float. Outside fullscreen both
+    /// a fullscreen one: so join all spaces and float. Outside fullscreen both
     /// would put the panel over unrelated apps, so it stays `.normal` there.
     func setOverlay(_ on: Bool) {
         overlay = on
@@ -344,7 +344,7 @@ final class TerminalPanel: NSPanel {
     }
 
     /// `.transient` takes the panel out of the Mission Control and Exposé
-    /// overview — the Finder window then shows there alone. It also means the
+    /// overview: the Finder window then shows there alone. It also means the
     /// window is unmanaged by Spaces, which is fine here: `updatePanelVisibility`
     /// already decides per space whether the panel belongs on screen.
     private static func behavior(overlay: Bool) -> NSWindow.CollectionBehavior {
@@ -386,8 +386,8 @@ final class TerminalPanel: NSPanel {
         }
     }
 
-    /// One fade for every way the panel leaves or returns — same duration, same
-    /// default easing — so it always reads as one gesture and its reverse.
+    /// One fade for every way the panel leaves or returns, same duration, same
+    /// default easing, so it always reads as one gesture and its reverse.
     private static let fadeDuration: TimeInterval = 0.22
 
     func fadeOut() {
@@ -395,8 +395,11 @@ final class TerminalPanel: NSPanel {
             ctx.duration = Self.fadeDuration
             animator().alphaValue = 0
         }, completionHandler: { [weak self] in
-            guard let self, self.alphaValue < 0.01 else { return }
-            self.orderOut(nil)
+            // AppKit calls this on the main thread, but its type does not say so.
+            MainActor.assumeIsolated {
+                guard let self, self.alphaValue < 0.01 else { return }
+                self.orderOut(nil)
+            }
         })
     }
 
@@ -419,7 +422,7 @@ final class TerminalPanel: NSPanel {
 
     /// Follow the Finder window (no animation). Applies while hidden too, so a
     /// panel that sat out a space switch comes back in the right place.
-    /// `display: false` — the window server composites the new frame either way,
+    /// `display: false`: the window server composites the new frame either way,
     /// and forcing a synchronous display pass per mouse event is what makes a
     /// follow feel heavy.
     func reDock(at rect: CGRect) {

@@ -2,7 +2,7 @@ import AppKit
 import IOKit.hid
 
 /// CGEventTap that catches every way of closing a Finder window BEFORE Finder
-/// sees it — Cmd-W and a click on the red close button — so the terminate
+/// sees it, Cmd-W and a click on the red close button, so the terminate
 /// warning can veto the close and leave the window untouched. macOS offers no
 /// way to veto a close after the fact, hence the tap. Requires Accessibility,
 /// which the app already has.
@@ -46,7 +46,7 @@ final class CloseGuard {
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
         // Taps silently receive nothing without Input Monitoring on recent
-        // macOS — surface the grant state for diagnosis.
+        // macOS: surface the grant state for diagnosis.
         let hid = IOHIDCheckAccess(kIOHIDRequestTypeListenEvent)
         devLog("CloseGuard: active (inputMonitoring=\(hid == kIOHIDAccessTypeGranted ? "granted" : "\(hid.rawValue)"))")
     }
@@ -59,7 +59,7 @@ final class CloseGuard {
         }
 
         // The run-loop source lives on the main run loop, so this callback IS on
-        // main — query AX directly (a main.sync here deadlocks and traps).
+        // main: query AX directly (a main.sync here deadlocks and traps).
         switch type {
         case .leftMouseDown:
             onMinimizeStart?(event.location)

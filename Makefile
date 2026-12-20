@@ -2,10 +2,15 @@ APP_NAME = Imperator FinderTerminal
 BUNDLE   = build/$(APP_NAME).app
 DIST     = dist
 ZIP      = $(DIST)/Imperator-FinderTerminal-$(VERSION).zip
-# Optional lead sentence for the release notes, e.g. NOTES="Fixes the ... bug."
-NOTES ?=
+# What the release being cut changes, the lead of its notes. Replace it for each
+# release; NOTES="..." on the command line overrides it.
+NOTES ?= The menu bar panel closes when you switch to another app, as the system's own \
+panels do, and it opens and closes without animation. SwiftTerm, the terminal engine, moves \
+to 1.99.6, which fixes a crash when you hold Command over some links. The copyright line in \
+About is easier to read.
 # The GitHub release notes; `release` and `check-version` come from imperator.mk.
-RELEASE_NOTES = $(NOTES)A keyboard-triggered terminal that docks beside the frontmost real Finder window. Requires macOS 14 or later, Apple silicon; built and tested on macOS 26 and 27 only. Accessibility, Automation and Input Monitoring have to be granted in System Settings. Self-signed and not notarized, so Gatekeeper blocks the first launch, offering only Move to Trash and Done: click Done, then run \`xattr -dr com.apple.quarantine \"/Applications/$(APP_NAME).app\"\`. A downloaded update meets the same prompt, so run it again after updating.
+# strip puts one space between the lead and the rest, and none when NOTES is empty.
+RELEASE_NOTES = $(strip $(NOTES) A keyboard-triggered terminal that docks beside the frontmost real Finder window. Requires macOS 14 or later, Apple silicon; built and tested on macOS 26 and 27 only. Accessibility, Automation and Input Monitoring have to be granted in System Settings. Self-signed and not notarized, so Gatekeeper blocks the first launch, offering only Move to Trash and Done: click Done, then run \`xattr -dr com.apple.quarantine \"/Applications/$(APP_NAME).app\"\`. A downloaded update meets the same prompt, so run it again after updating.)
 
 .PHONY: all release-build install clean dist readme-screenshot
 

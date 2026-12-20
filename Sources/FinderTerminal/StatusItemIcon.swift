@@ -7,7 +7,10 @@ import AppKit
 /// Imperator HotCorners uses, so the three icons share one silhouette. Inside it
 /// sits a `>_` prompt in the top left corner, stroked at the frame's own width.
 /// Brandbook 8.1: 18 x 18 pt, template, `.squareLength` item.
-enum StatusItemIcon {
+///
+/// `nonisolated`: AppKit may call an image's drawing handler on any thread, and
+/// a handler isolated to the main actor would stop the app there.
+nonisolated enum StatusItemIcon {
     /// The frame's outer edge, WidgetClock's formula snapped to whole points.
     static func frameRect(size: CGFloat) -> NSRect {
         NSRect(x: ((size - size * (16 / 18)) / 2).rounded(),

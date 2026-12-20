@@ -100,7 +100,7 @@ enum ThemeSelection: Equatable {
             return .custom(id)
         }
         // Legacy values from the first settings version ("Terminal.app Profile",
-        // "Pro", "Custom", ...) — migrate transparently.
+        // "Pro", "Custom", ...): migrate transparently.
         if s == "Custom" { return .profile }
         if let t = BuiltInTheme(rawValue: s) { return .preset(t) }
         return .profile

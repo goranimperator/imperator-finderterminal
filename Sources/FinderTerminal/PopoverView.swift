@@ -39,9 +39,34 @@ final class LaunchAtLogin {
     static let shared = LaunchAtLogin()
 
     private(set) var isEnabled = SMAppService.mainApp.status == .enabled
+    @ObservationIgnored private var observer: NSObjectProtocol?
+    /// Each read takes a ticket, and only the newest may write: a read started before a
+    /// click could otherwise land after it and turn the switch back.
+    @ObservationIgnored private var generation = 0
 
+    /// One observer for the whole app: each switch used to refresh on every activation.
+    private init() {
+        observer = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
+    }
+
+    /// Asks the login items service off the main thread; the answer lands on main.
     func refresh() {
-        isEnabled = SMAppService.mainApp.status == .enabled
+        generation += 1
+        let ticket = generation
+        Task {
+            let enabled = await Self.readStatus()
+            guard ticket == generation, isEnabled != enabled else { return }
+            isEnabled = enabled
+        }
+    }
+
+    @concurrent
+    nonisolated private static func readStatus() async -> Bool {
+        return SMAppService.mainApp.status == .enabled
     }
 
     /// The click, and the only path that writes: never onChange, whose firing on a
@@ -80,9 +105,6 @@ struct LaunchAtLoginToggle: View {
         .frame(height: 16)
         // Login Items can change in System Settings: read macOS again whenever it shows.
         .onAppear { login.refresh() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            login.refresh()
-        }
     }
 }
 
@@ -383,7 +405,7 @@ struct AboutView: View {
                 .foregroundStyle(.secondary)
             Text(copyright)
                 .font(.caption)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
             // Brandbook 10.3: grey like the version line, never red, never
             // underlined, no hover. A Button, not a Link: a Link turns the
             // pointer into a pointing hand, and 7.16 keeps the system arrow.

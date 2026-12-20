@@ -1,7 +1,7 @@
 import AppKit
 
 /// Reserves a strip of a native fullscreen space so the fullscreen window is
-/// laid out smaller — the only way to free room inside such a space, since AX
+/// laid out smaller: the only way to free room inside such a space, since AX
 /// position/size writes there are dropped silently (verified on macOS 26).
 ///
 /// Uses private SkyLight (`SLSSpaceSetEdgeReservation`), resolved at runtime:
@@ -11,7 +11,7 @@ import AppKit
 /// also cleared on close and at launch (crash safety net).
 enum SpaceReservation {
     /// Edge bits of the reservation mask, and the order of the four inset
-    /// arguments — both established by probing the real function.
+    /// arguments: both established by probing the real function.
     private enum Edge: UInt64 {
         case left = 1, top = 2, right = 4, bottom = 8
     }
@@ -56,7 +56,7 @@ enum SpaceReservation {
         case .left: .left
         case .right: .right
         }
-        // Whole points only — a fractional inset collapses the fullscreen space.
+        // Whole points only: a fractional inset collapses the fullscreen space.
         let v = Double(points.rounded())
         let err = setReservation(connection, space, edge.rawValue,
                                  edge == .left ? v : 0, edge == .right ? v : 0,

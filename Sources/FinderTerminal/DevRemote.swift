@@ -2,8 +2,8 @@ import AppKit
 
 #if DEBUG
 /// Headless dev control via distributed notifications (no TCC permissions needed):
-///   ...ImperatorFinderTerminal.toggle    — same as pressing the hotkey
-///   ...ImperatorFinderTerminal.snapshot  — writes <object>.png + <object>.json
+///   ...ImperatorFinderTerminal.toggle   : same as pressing the hotkey
+///   ...ImperatorFinderTerminal.snapshot : writes <object>.png + <object>.json
 /// Used by build tooling to verify styling/geometry without keyboard or screen access.
 final class DevRemote {
     private let onToggle: () -> Void

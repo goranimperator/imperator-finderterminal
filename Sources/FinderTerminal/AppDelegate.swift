@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import SwiftTerm
 import SwiftUI
 
 @MainActor
@@ -76,10 +77,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // A crash could have left a fullscreen space insetting its window.
         SpaceReservation.clearStaleFinderReservations()
 
-        // Live-apply settings changes (theme colors, font size, hotkey).
+        // Live-apply settings changes (theme colors, font size, hotkey). The notification
+        // comes on whichever thread wrote a default, to any defaults in the process, so
+        // it can arrive off the main thread. The .main queue moves it there, and runs it
+        // at once when it is posted on main.
         NotificationCenter.default.addObserver(
-            self, selector: #selector(settingsChanged),
-            name: UserDefaults.didChangeNotification, object: nil)
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.settingsChanged() }
+        }
         lastSettingsFingerprint = Self.settingsFingerprint()
 
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -117,7 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         tap.onCmdW = { [weak self] in
             // confirmClose handles both busy (ask) and idle (close immediately).
             // Two focus cases: Finder frontmost (its front window has a
-            // terminal), or our own terminal panel focused — the panel steals
+            // terminal), or our own terminal panel focused: the panel steals
             // key focus on open, so Cmd-W usually lands here.
             guard let self, let t = self.cmdWTarget() else { return false }
             // Defer the alert flow out of event-tap processing.
@@ -165,7 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        // Give the windows their space back AND kill every shell we spawned —
+        // Give the windows their space back AND kill every shell we spawned:
         // otherwise quitting leaves orphaned login shells behind for good.
         terminals.values.forEach { $0.restoreOnQuit() }
         terminals.values.forEach { $0.session.terminate() }
@@ -217,7 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             adopt(t)
             return
         }
-        // AX can be transiently slow — retry once before opening a new window.
+        // AX can be transiently slow: retry once before opening a new window.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
             guard let self else { return }
             if let t = DockedTerminal(session: session, side: AppSettings.position) {
@@ -330,8 +336,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func promptAccessibility() {
-        let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-        _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+        // The value of kAXTrustedCheckOptionPrompt. Swift 6 rejects reading that
+        // imported C global as shared mutable state, so the key is spelled out.
+        _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
     }
 
     // MARK: Settings
@@ -346,7 +353,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return keys.joined(separator: "|") + "|\(themes)"
     }
 
-    @objc private func settingsChanged() {
+    private func settingsChanged() {
         let fp = Self.settingsFingerprint()
         guard fp != lastSettingsFingerprint else { return }
         lastSettingsFingerprint = fp
@@ -588,7 +595,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 #endif
 }
 
-/// Append a line to the dev decision log. No-op in a release build — a shipped
+/// Append a line to the dev decision log. No-op in a release build: a shipped
 /// app has no business writing a trace of the user's folders to /tmp.
 func devLog(_ s: String) {
 #if DEBUG

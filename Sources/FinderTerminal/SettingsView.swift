@@ -423,9 +423,6 @@ private struct LoginItemRow: View {
         .frame(height: 16)
         .padding(.vertical, 10)
         .onAppear { login.refresh() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            login.refresh()
-        }
     }
 }
 

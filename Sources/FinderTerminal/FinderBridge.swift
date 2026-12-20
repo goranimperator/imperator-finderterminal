@@ -14,18 +14,19 @@ import AppKit
 /// scripts are created and run on `queue` and nowhere else, and are never
 /// shared with another thread. A stress run of 300 events through this
 /// arrangement succeeded 300 times with the main run loop never stalled more
-/// than a millisecond or so.
+/// than a millisecond or so. `queue` is the executor of the `FinderQueue` global
+/// actor, so the compiler holds the rule: what touches a script is isolated to it.
 enum FinderBridge {
-    private static let queue = DispatchQueue(
+    nonisolated fileprivate static let queue = DispatchSerialQueue(
         label: "com.goranimperator.ImperatorFinderTerminal.finder-bridge", qos: .userInitiated)
 
     /// Compiled once, on `queue`; this script runs on every open and every folder change.
-    private static var folderScript: NSAppleScript?
+    @FinderQueue private static var folderScript: NSAppleScript?
 
     /// POSIX path of the folder shown in the frontmost Finder window, or nil.
     /// `completion` is called on the main thread.
-    static func frontmostFolder(_ completion: @escaping (String?) -> Void) {
-        queue.async {
+    static func frontmostFolder(_ completion: @escaping @MainActor (String?) -> Void) {
+        Task { @FinderQueue in
             let script = folderScript ?? NSAppleScript(source: """
             tell application "Finder"
                 if (count of Finder windows) is 0 then return ""
@@ -69,7 +70,7 @@ enum FinderBridge {
             set bounds of w to {\(Int(x)), \(Int(top)), \(Int(x + w)), \(Int(top + h))}
         end tell
         """
-        queue.async { _ = run(src) }
+        Task { @FinderQueue in _ = run(src) }
     }
 
     // MARK: Navigation, coalesced
@@ -104,14 +105,14 @@ enum FinderBridge {
             end if
         end tell
         """
-        queue.async {
+        Task { @FinderQueue in
             _ = run(src)
             DispatchQueue.main.async { drainNavigation() }
         }
     }
 
-    /// Must be called on `queue`.
-    @discardableResult
+    /// Runs on `queue`: isolated to `FinderQueue`, and checked again at run time.
+    @FinderQueue @discardableResult
     private static func run(_ source: String) -> String? {
         dispatchPrecondition(condition: .onQueue(queue))
         var err: NSDictionary?
@@ -119,5 +120,18 @@ enum FinderBridge {
         let result = script.executeAndReturnError(&err)
         if let err { NSLog("FinderBridge AppleScript error: \(err)"); return nil }
         return result.stringValue
+    }
+}
+
+/// `FinderBridge.queue` as a global actor: the queue is its executor, so what is
+/// isolated to it runs on that queue and nowhere else. `Task { @FinderQueue in }`
+/// goes straight to the queue, in the order the tasks were started, as
+/// `queue.async` did (measured on macOS 27.3).
+@globalActor
+private actor FinderQueue {
+    static let shared = FinderQueue()
+
+    nonisolated var unownedExecutor: UnownedSerialExecutor {
+        FinderBridge.queue.asUnownedSerialExecutor()
     }
 }

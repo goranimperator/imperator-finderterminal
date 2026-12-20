@@ -7,7 +7,7 @@ enum PathUtil {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if s.isEmpty { return nil }
         if s.contains("://") {
-            // OSC 7 gives file://host/path — pull out the path component.
+            // OSC 7 gives file://host/path: pull out the path component.
             if let comps = URLComponents(string: s), let p = comps.path.removingPercentEncoding {
                 s = p
             } else if let u = URL(string: s) {

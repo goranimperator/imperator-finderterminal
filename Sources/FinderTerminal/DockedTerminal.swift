@@ -18,7 +18,7 @@ final class DockedTerminal {
     /// derived from `shrunkBy`: the outer edge resizes the terminal without
     /// touching Finder, so after growing the terminal downward and then dragging
     /// its top edge down, the debt passes zero while the dock is very much alive.
-    /// `shrunkBy > 0` as the docked test undocked it at that crossing — the panel
+    /// `shrunkBy > 0` as the docked test undocked it at that crossing: the panel
     /// froze on screen and the Finder window grew straight over it.
     private var docked = false
     private var terminalHeight: CGFloat = 0
@@ -26,27 +26,27 @@ final class DockedTerminal {
     private var lastBodyRect = CGRect.zero
     private var displayLink: CADisplayLink?
     private var dragBase: (finder: CGRect, mouse: CGPoint)?
-    /// Snapshot taken at mouseDown, before anything moves — the only moment
+    /// Snapshot taken at mouseDown, before anything moves: the only moment
     /// the window frame and mouse position pair exactly.
     private var pendingDragAnchor: (finder: CGRect, mouse: CGPoint)?
     /// A poll for the new fullscreen space is in flight.
     private var adoptingFullScreen = false
     /// The user is dragging the splitter (or the outer edge) right now.
     private var splitterDragging = false
-    /// When the last AX geometry notification arrived — gates the follow poll.
+    /// When the last AX geometry notification arrived: gates the follow poll.
     private var lastGeometryEvent = Date.distantPast
     /// Drag deltas waiting for the next display tick.
     private var pendingSplitter: CGFloat = 0
     private var pendingOuter: CGFloat = 0
     /// Dock geometry from before the window went fullscreen: the frame macOS
     /// restores on the way out still has this shrink applied. Optional rather
-    /// than a zero sentinel — the shrink itself may be zero or negative.
+    /// than a zero sentinel: the shrink itself may be zero or negative.
     private var preFullScreen: (shrink: CGFloat, height: CGFloat)?
     /// Fullscreen space we reserved a strip in. A fullscreen space drops every
-    /// AX resize, so room is freed by insetting the space's layout instead —
+    /// AX resize, so room is freed by insetting the space's layout instead:
     /// the window stays in its real fullscreen space, just smaller.
     private var reservedSpace: UInt64?
-    /// Set while the Cmd-W flow already handled termination — suppresses the
+    /// Set while the Cmd-W flow already handled termination: suppresses the
     /// post-close alert when the AX destroyed notification arrives.
     private var suppressCloseAlert = false
 
@@ -118,7 +118,7 @@ final class DockedTerminal {
             } else if NSEvent.pressedMouseButtons & 1 != 0, let f = self.tracker.currentFrame() {
                 if let base = self.dragBase {
                     // Size change = a resize, not a move: prediction would
-                    // misplace the panel — fall back to display-link polling.
+                    // misplace the panel: fall back to display-link polling.
                     if base.finder.size != f.size { self.dragBase = nil }
                 } else {
                     // A drag is confirmed (the window actually moved). Anchor
@@ -161,7 +161,7 @@ final class DockedTerminal {
         }
         // Drags only accumulate here; the display tick applies them. A resize per
         // mouse event means an AX (or space) write per event, which Finder cannot
-        // keep up with — the deltas pile into visible lag.
+        // keep up with: the deltas pile into visible lag.
         panel.onResizeDrag = { [weak self] delta in
             guard let self, self.docked else { return }
             self.splitterDragging = true
@@ -233,7 +233,7 @@ final class DockedTerminal {
     private func reserveStrip(_ height: CGFloat, in space: UInt64, from f: CGRect,
                               live: Bool = false) -> Bool {
         // Whole points only: a fractional reservation makes the window server
-        // tear the fullscreen space down (measured — trackpad deltas are
+        // tear the fullscreen space down (measured: trackpad deltas are
         // fractional, which is why only real drags hit it).
         let strip = (height + TerminalPanel.gap).rounded()
         guard SpaceReservation.reserve(strip, side: side, space: space) else {
@@ -271,7 +271,7 @@ final class DockedTerminal {
         }
         adoptingFullScreen = false
         // macOS restores the pre-fullscreen frame later, and that frame still
-        // carries our shrink — remember it so leaving fullscreen doesn't shrink
+        // carries our shrink: remember it so leaving fullscreen doesn't shrink
         // the window a second time.
         preFullScreen = (shrunkBy, terminalHeight)
         shrunkBy = 0
@@ -286,7 +286,7 @@ final class DockedTerminal {
     }
 
     /// The window left its fullscreen space: the reservation died with it, so
-    /// free room the normal way — unless the restored frame already carries the
+    /// free room the normal way: unless the restored frame already carries the
     /// shrink from before it went fullscreen.
     private func leftFullScreenSpace() {
         devLog("leftFullScreenSpace: splitterDragging=\(splitterDragging) height=\(terminalHeight)")
@@ -322,7 +322,7 @@ final class DockedTerminal {
         let extent = { (f: CGRect) in side.isVertical ? f.width : f.height }
         var f = f0
 
-        // A small window is still the user's window — grow it toward the dock
+        // A small window is still the user's window: grow it toward the dock
         // side to make room rather than giving up. The remainder after shrinking
         // must stay above Finder's own minimum window size (~300).
         let needed = TerminalPanel.minTerminalHeight + TerminalPanel.gap + 320
@@ -330,7 +330,7 @@ final class DockedTerminal {
             tracker.adjust(side: side, by: needed - extent(f))
             let f2 = tracker.settledFrame(after: f) ?? f
             if extent(f2) < needed - 2 {
-                // Screen edge blocked the growth — undo; caller opens a new window.
+                // Screen edge blocked the growth: undo; caller opens a new window.
                 tracker.adjust(side: side, by: extent(f) - extent(f2))
                 return nil
             }
@@ -340,7 +340,7 @@ final class DockedTerminal {
         let wanted = min(TerminalPanel.defaultHeight + TerminalPanel.gap,
                          (extent(f) * 0.45).rounded())
         tracker.adjust(side: side, by: -wanted)
-        // Verify what actually happened — AX resizes can silently clamp or fail.
+        // Verify what actually happened: AX resizes can silently clamp or fail.
         let freed = (tracker.settledFrame(after: f).map { freedSpace(side: side, pre: f, post: $0) }) ?? 0
         guard freed >= TerminalPanel.minTerminalHeight + TerminalPanel.gap else {
             if freed > 0 { tracker.adjust(side: side, by: freed) }
@@ -379,14 +379,14 @@ final class DockedTerminal {
     }
 
     /// The terminal was clicked or our app came forward. macOS raises only the
-    /// window that was hit, so the Finder window has to be raised too — they are
+    /// window that was hit, so the Finder window has to be raised too: they are
     /// one unit visually but two separate windows to the window server (there is
     /// no cross-app grouping: SLSSetWindowParent accepts the call and no-ops).
     func raiseWithWindow() {
         guard docked, panel.isShown, !tracker.isMinimized else { return }
         // An AX raise lifts the window as high as it goes without activating
         // Finder: just under the active app's windows. We are the active app
-        // here, so that lands it directly beneath the panel — no z-order pinning
+        // here, so that lands it directly beneath the panel: no z-order pinning
         // needed, and pinning would in fact drag the panel back down to whatever
         // level Finder happened to sit at.
         tracker.raise()
@@ -407,7 +407,7 @@ final class DockedTerminal {
     }
 
     /// mouseDown snapshot (fed from the global mouseDown monitor). Prediction
-    /// activates on the first geometry notification — which only arrives when
+    /// activates on the first geometry notification: which only arrives when
     /// the window really moves, so inner drags (text selection, file
     /// marquee) never drive the panel.
     func armDrag() {
@@ -438,7 +438,7 @@ final class DockedTerminal {
     }
 
     /// A space transition takes ~1s, and the window is missing from the on-screen
-    /// list while it runs — one `spaceChanged()` mid-flight would leave the panel
+    /// list while it runs: one `spaceChanged()` mid-flight would leave the panel
     /// hidden, so settle it over the whole transition.
     private func settlePanelAcrossTransition() {
         for delay in [0.3, 0.9, 1.6] {
@@ -507,7 +507,7 @@ final class DockedTerminal {
 
     private func startFollowing() {
         // A display link pauses when its view's window leaves the active space
-        // and does not always resume — rebuild it after a space round trip.
+        // and does not always resume: rebuild it after a space round trip.
         displayLink?.invalidate()
         displayLink = nil
         guard let view = panel.contentView else { return }
@@ -520,12 +520,12 @@ final class DockedTerminal {
     @objc private func followTick() {
         guard panel.isShown else { displayLink?.isPaused = true; return }
         // Self-heal: a mouse-up we never saw (space switch, lost event) must not
-        // leave the drag flag set — that would kill the follow prediction.
+        // leave the drag flag set: that would kill the follow prediction.
         if splitterDragging, NSEvent.pressedMouseButtons & 1 == 0 { splitterDragging = false }
         if flushPendingDrag() { return }
         guard dragBase == nil else { return }
         // Each poll costs two AX round trips into Finder. Idle windows are the
-        // normal case, so stop the link entirely and let `wake()` restart it —
+        // normal case, so stop the link entirely and let `wake()` restart it:
         // a geometry notification or a mouse-down always precedes real motion.
         let buttonDown = NSEvent.pressedMouseButtons & 1 != 0
         let recentMotion = Date().timeIntervalSince(lastGeometryEvent) < 0.5
@@ -568,7 +568,7 @@ final class DockedTerminal {
         restoreWindow()
     }
 
-    /// Hand the window back exactly as we found it — its own size, and its
+    /// Hand the window back exactly as we found it: its own size, and its
     /// fullscreen space when it had one.
     private func restoreWindow() {
         let freed = shrunkBy
@@ -711,7 +711,7 @@ final class DockedTerminal {
         return true
     }
 
-    /// Folder the shell is in — where a replacement window should open.
+    /// Folder the shell is in: where a replacement window should open.
     var currentFolder: String? { session.currentDir }
 
     private func teardown() {
@@ -720,7 +720,7 @@ final class DockedTerminal {
         tracker.stopObserving()
     }
 
-    /// The Finder window disappeared (red button, or Cmd-W we let through) — or
+    /// The Finder window disappeared (red button, or Cmd-W we let through): or
     /// a fullscreen transition just swapped its AX element while the window
     /// itself lives on.
     private func windowWasClosed() {
@@ -769,13 +769,13 @@ final class DockedTerminal {
                 self.onFinished?(self)
                 self.onWantsNewWindow?(session, folder)
             default:
-                break   // superseded (.stop) — a newer alert owns the decision
+                break   // superseded (.stop): a newer alert owns the decision
             }
         }
     }
 
     /// A close was intercepted BEFORE Finder acted on it (Cmd-W or the red
-    /// button): ask first — always, or only while a process runs, per the ALERTS
+    /// button): ask first: always, or only while a process runs, per the ALERTS
     /// setting. Cancel leaves the window exactly as it was.
     func confirmClose() {
         if !AppSettings.alertAlways && !isBusy {
@@ -800,8 +800,8 @@ final class DockedTerminal {
 
     private func presentTerminateAlert(completion: @escaping (NSApplication.ModalResponse) -> Void) {
         // A newer question supersedes an older one (e.g. red close button while
-        // the toggle-off alert is up): abort it — .stop matches no button, so
-        // its completion is a no-op — instead of queueing a second sheet.
+        // the toggle-off alert is up): abort it: .stop matches no button, so
+        // its completion is a no-op: instead of queueing a second sheet.
         if let sheet = panel.attachedSheet { panel.endSheet(sheet, returnCode: .stop) }
         let alert = NSAlert()
         alert.messageText = "Do you want to terminate running FinderTerminal?"

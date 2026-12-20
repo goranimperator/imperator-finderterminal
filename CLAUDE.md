@@ -76,12 +76,19 @@ Key constraints learned the hard way, do not undo them:
   which makes `TerminalSession` main-actor-isolated; `AppDelegate` and `DockedTerminal` are
   `@MainActor` to match, and `main.swift` enters through `MainActor.assumeIsolated`. Bump the pin
   deliberately and re-check reverse video (`printf '\e[7m x \e[0m'`) and the scroller after.
-- The app target stays in Swift 5 language mode. Swift 6 mode was tried on SwiftTerm 1.99.3: four
-  errors from static mutable state (fixable with `nonisolated(unsafe)`), then a real
-  `sending 'me' risks causing data races` in the AX observer callback in `WindowTracker`, plus
-  isolation warnings in `MenuBarPanel.deinit` and the `TerminalPanel.fadeOut` completion handler.
-  Fixing them means reworking the AX and animation callbacks, and Swift 6 adds runtime isolation
-  checks to exactly those paths. Not worth it for a daily-driver app without a test suite.
+- The app target builds in Swift 6 language mode with the Xcode 27 template settings in
+  `Package.swift`: main actor by default, `NonisolatedNonsendingByDefault`,
+  `InferIsolatedConformances` and `MemberImportVisibility`. SwiftTerm keeps its own mode. Swift 6
+  also checks isolation at run time: a closure the compiler takes for main actor code stops the
+  app when something calls it off the main thread, and the build gives no warning. So what runs
+  off main says so. The Finder Apple events are isolated to the `FinderQueue` global actor, whose
+  executor is the bridge's serial queue. `StatusItemIcon` is `nonisolated`, because AppKit may
+  call an image's drawing handler on any thread. The `UserDefaults.didChangeNotification`
+  observer uses the `.main` queue, because that notification arrives on whichever thread wrote a
+  default (measured). The event tap, the AX observer and the Carbon hotkey are main run loop
+  sources; the `NSAnimationContext` completion and the app activation notifications were measured
+  on the main thread, and distributed notifications are documented to arrive there. A main actor
+  class with no `deinit` of its own checks that its last release happens on main.
 - Apple events to Finder run only on `FinderBridge`'s private serial queue, never on the main thread
   (15-35 ms each; the close-guard event tap shares the main run loop, so a stall there delays
   keystrokes in every app). `NSAppleScript` is created and run on that queue only.

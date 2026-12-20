@@ -106,7 +106,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         return pids.prefix(Int(count)).filter { $0 > 0 }.map { child in
             var name = [CChar](repeating: 0, count: 256)
             proc_name(child, &name, UInt32(name.count))
-            return String(cString: name)
+            return String(decoding: name.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
         }
     }
 
