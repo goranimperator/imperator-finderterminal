@@ -38,7 +38,9 @@ BIN="$ROOT/.build/$CONF/FinderTerminal"
 # with all of those, so the trigger is the stamp plus something still unnamed in
 # this app.
 # Retested on macOS 27.2 / SDK 27.2: still reproduces (6 of 6 writes redrawn under 26.0,
-# 1 of 6 under 27.2). Retest on each new SDK before moving the pin.
+# 1 of 6 under 27.2). Retested on macOS 27.3 / SDK 27.3 on 2026-12-20 in the menu bar
+# panel: two Position clicks were stored while the drawing stayed on the first; the
+# same code stamped 26.0 followed both. Retest on each new SDK before moving the pin.
 SDK_VERSION="${SDK_VERSION:-26.0}"
 MIN_VERSION="14.0"
 
