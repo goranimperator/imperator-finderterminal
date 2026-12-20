@@ -203,10 +203,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+#if DEBUG
+    /// The session `DevRemote`'s exec types into. Debug builds only, like it.
     private func frontTerminalSession() -> TerminalSession? {
         if let id = frontmostFinderWindowID(), let t = terminals[id] { return t.session }
         return terminals.values.first?.session ?? quakeSession
     }
+#endif
 
     private func openOnFrontmostWindow(allowNewWindow: Bool) {
         let session = takeSpareSession()
@@ -304,7 +307,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Global event fan-out
 
-    @objc private func frontAppChanged(_ note: Notification) {
+    @objc private func frontAppChanged(_: Notification) {
         // The window that was clicked rises asynchronously; a single re-assert
         // can land before it has, which pins the panel *below* whatever was on
         // top. Repeat across the transition.
@@ -426,10 +429,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func setupPopover() {
         panel = MenuBarPanel(
             content: PopoverContentView(
-                onToggleTerminal: { [weak self] in
-                    self?.panel.close()
-                    self?.toggleTerminal()
-                },
                 onShowAbout: { [weak self] in
                     self?.panel.close()
                     self?.showAbout()

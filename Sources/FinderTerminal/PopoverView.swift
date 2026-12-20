@@ -89,7 +89,6 @@ struct LaunchAtLoginToggle: View {
 // MARK: - Brandbook 18.3: Popover content
 
 struct PopoverContentView: View {
-    let onToggleTerminal: () -> Void
     let onShowAbout: () -> Void
     let onShowSettings: () -> Void
 

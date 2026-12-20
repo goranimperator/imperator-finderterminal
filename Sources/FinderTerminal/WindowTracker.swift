@@ -179,13 +179,15 @@ final class WindowTracker {
         }
     }
 
-    /// Enter or leave the native fullscreen space. Returns false when the write
-    /// was rejected.
+#if DEBUG
+    /// Enter or leave the native fullscreen space, for the debug probes. Returns
+    /// false when the write was rejected.
     @discardableResult
     func setFullScreen(_ on: Bool) -> Bool {
         guard let w = window else { return false }
         return AXUIElementSetAttributeValue(w, "AXFullScreen" as CFString, on as CFTypeRef) == .success
     }
+#endif
 
     /// True while the window sits in the Dock. Its frame is meaningless then,
     /// and the terminal must go with it.

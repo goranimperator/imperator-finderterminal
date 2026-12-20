@@ -5,7 +5,6 @@ import SwiftTerm
 /// embedded terminal matches the system Terminal look.
 struct TerminalTheme {
     var background: NSColor?      // keeps the profile's alpha (translucent backgrounds)
-    var blur: CGFloat             // profile "BackgroundBlur", 0...1
     var foreground: NSColor?
     var cursor: NSColor?
     var selection: NSColor?
@@ -56,14 +55,12 @@ struct TerminalTheme {
             t.foreground = NSColor(hex: p.fg)
             t.cursor = NSColor(hex: p.cursor)
             t.selection = NSColor(hex: p.selection)
-            t.blur = 0
         case .custom(let id):
             if let c = AppSettings.customTheme(id: id) {
                 t.background = NSColor(hex: c.background)
                 t.foreground = NSColor(hex: c.text)
                 t.cursor = NSColor(hex: c.cursor)
                 t.selection = NSColor(hex: c.selection)
-                t.blur = 0
             }
         }
         if AppSettings.fontSize > 0 {
@@ -105,7 +102,6 @@ struct TerminalTheme {
 
         return TerminalTheme(
             background: color("BackgroundColor"),
-            blur: CGFloat(profile?["BackgroundBlur"] as? Double ?? 0),
             foreground: color("TextColor"),
             cursor: color("CursorColor"),
             selection: color("SelectionColor"),

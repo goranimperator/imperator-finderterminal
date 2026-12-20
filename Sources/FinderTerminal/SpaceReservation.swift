@@ -36,8 +36,6 @@ enum SpaceReservation {
     private static let spacesForWindows = symbol("SLSCopySpacesForWindows", as: SpacesForWindowsFn.self)
     private static let setReservation = symbol("SLSSpaceSetEdgeReservation", as: SetReservationFn.self)
 
-    static var isAvailable: Bool { connection != nil && setReservation != nil }
-
     /// The space `windowID` lives in, when that space is a fullscreen one.
     static func fullScreenSpace(of windowID: CGWindowID) -> UInt64? {
         guard let connection, let spacesForWindows,
