@@ -14,10 +14,14 @@
 #   RELEASE_NOTES_FILE  a Markdown file with the release notes; used instead of
 #                       RELEASE_NOTES when it is set (paragraphs and quotes survive)
 #   RELEASE_BRANCH      the branch releases are cut from (default main)
+#   RELEASE_SOURCES     the folders the build compiles or copies into the app, where an
+#                       untracked file would ship without being in the tag
+#                       (default Sources Resources)
 
 PLIST ?= Resources/Info.plist
 RELEASE_PLISTS ?= $(PLIST)
 RELEASE_BRANCH ?= main
+RELEASE_SOURCES ?= Sources Resources
 BUILD_NUMBER ?= $(shell git rev-list --count HEAD)
 # `release` commits before it tags, but every variable here expands first, so the tagged build needs
 # the count plus that commit. Without the +1 the shipped bundle claims to be one build older than it is.
@@ -38,6 +42,8 @@ check-version:
 # Bump version, commit, tag, push, publish the GitHub release with the zip attached.
 release: check-version
 	@git diff --quiet && git diff --cached --quiet || { echo "Working tree dirty -- commit first."; exit 1; }
+	@test -z "$$(git ls-files --others --exclude-standard -- $(RELEASE_SOURCES))" || \
+		{ echo "Untracked files in $(RELEASE_SOURCES) would ship in the zip but not in the tag: commit or remove them."; exit 1; }
 	@test "$$(git rev-parse --abbrev-ref HEAD)" = "$(RELEASE_BRANCH)" || \
 		{ echo "On $$(git rev-parse --abbrev-ref HEAD), not $(RELEASE_BRANCH). Releases are cut from $(RELEASE_BRANCH)."; exit 1; }
 	@echo "$(VERSION)" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$$' || { echo "VERSION must be x.y.z or x.y.z.w, no leading v."; exit 1; }
