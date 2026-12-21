@@ -10,6 +10,10 @@ import AppKit
 ///
 /// `nonisolated`: AppKit may call an image's drawing handler on any thread, and
 /// a handler isolated to the main actor would stop the app there.
+///
+/// Drawn rather than an SF Symbol: this is the app's own mark, in the menu bar and the
+/// panel header, and it has to read as this app at a glance (brandbook 8.1). The nearest
+/// symbol, `terminal`, would make it look like Terminal itself (D-88, Goran 2026-12-21).
 nonisolated enum StatusItemIcon {
     /// The frame's outer edge, WidgetClock's formula snapped to whole points.
     static func frameRect(size: CGFloat) -> NSRect {
