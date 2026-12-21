@@ -125,7 +125,7 @@ final class UpdateChecker: NSObject {
     /// Opens a release page, and only a GitHub page over HTTPS: the link comes
     /// from a network response, and nothing else should be opened from it.
     static func open(_ url: URL) {
-        guard url.scheme == "https", url.host == "github.com" else { return }
+        guard url.scheme == "https", url.host(percentEncoded: false) == "github.com" else { return }
         NSWorkspace.shared.open(url)
     }
 

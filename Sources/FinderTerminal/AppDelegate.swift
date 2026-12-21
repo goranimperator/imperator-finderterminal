@@ -30,7 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Brandbook 18.1: force dark mode, override accent, set process name.
         NSApp.appearance = NSAppearance(named: .darkAqua)
         UserDefaults.standard.set(0, forKey: "AppleAccentColor")
-        ProcessInfo.processInfo.setValue("Imperator FinderTerminal", forKey: "processName")
+        ProcessInfo.processInfo.processName = "Imperator FinderTerminal"
 
         // `make readme-screenshot` starts a second copy with --readme-screenshot.
         // It opens the panel, then the Settings window, prints each window's
@@ -584,13 +584,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             meta["collectionBehavior"] = t.panel.collectionBehavior.rawValue
         }
         if let data = try? JSONSerialization.data(withJSONObject: meta, options: [.sortedKeys]) {
-            try? data.write(to: URL(fileURLWithPath: path + ".json"))
+            try? data.write(to: URL(filePath: path + ".json", directoryHint: .checkFileSystem))
         }
         guard let v = t?.panel.contentView,
               let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
         v.cacheDisplay(in: v.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?
-            .write(to: URL(fileURLWithPath: path + ".png"))
+            .write(to: URL(filePath: path + ".png", directoryHint: .checkFileSystem))
     }
 #endif
 }
@@ -600,7 +600,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 func devLog(_ s: String) {
 #if DEBUG
     let line = s + "\n"
-    let url = URL(fileURLWithPath: "/tmp/ft-dock.log")
+    let url = URL(filePath: "/tmp/ft-dock.log", directoryHint: .checkFileSystem)
     if let h = try? FileHandle(forWritingTo: url) {
         h.seekToEndOfFile()
         h.write(line.data(using: .utf8)!)

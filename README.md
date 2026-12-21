@@ -221,6 +221,7 @@ needs Screen Recording permission.
 | `Sources/FinderTerminal/PopoverView.swift`, `SettingsView.swift` | Menu bar panel content, Settings window, About |
 | `Sources/FinderTerminal/Settings.swift` | `UserDefaults` keys, dock sides, theme model |
 | `Sources/FinderTerminal/UpdateChecker.swift` | The daily GitHub release check and its notification |
+| `Sources/FinderTerminal/URL+FileSystemPath.swift` | `URL.fileSystemPath`: a path as the old `path` property gave it, decoded and with no trailing slash |
 | `Sources/FinderTerminal/DevRemote.swift` | Headless control for verification, debug builds only |
 | `Sources/FinderTerminal/main.swift` | Entry point |
 

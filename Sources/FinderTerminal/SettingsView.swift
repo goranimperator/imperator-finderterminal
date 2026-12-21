@@ -162,8 +162,8 @@ struct SettingsView: View {
             }
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.white.opacity(0.06)))
+            .background { RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.white.opacity(0.06)) }
             if let hint = footer() {
                 Text(hint)
                     .font(.system(size: 11))
@@ -181,7 +181,7 @@ struct SettingsView: View {
         HStack(spacing: 8) {
             Text(label).font(.system(size: 13))
             Spacer()
-            Toggle("", isOn: isOn)
+            Toggle(label, isOn: isOn)
                 .toggleStyle(.switch)
                 .scaleEffect(0.55, anchor: .trailing)
                 .tint(tint)
@@ -302,7 +302,7 @@ struct SettingsView: View {
             }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.04)))
+        .background { RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.04)) }
     }
 
     private func addTheme() {
@@ -324,7 +324,7 @@ struct SettingsView: View {
         HStack {
             Text(label).font(.system(size: 13))
             Spacer()
-            ColorPicker("", selection: colorBinding(hex), supportsOpacity: true)
+            ColorPicker(label, selection: colorBinding(hex), supportsOpacity: true)
                 .labelsHidden()
         }
         .frame(maxWidth: 220)
@@ -414,7 +414,7 @@ private struct LoginItemRow: View {
             Spacer()
             // A click goes through LaunchAtLogin.set; reading the state again below
             // changes nothing.
-            Toggle("", isOn: Binding(get: { isOn }, set: { login.set($0) }))
+            Toggle("Open at Login", isOn: Binding(get: { isOn }, set: { login.set($0) }))
                 .toggleStyle(.switch)
                 .scaleEffect(0.55, anchor: .trailing)
                 .tint(AppColors.brand)

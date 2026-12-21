@@ -21,10 +21,12 @@ extension View {
 /// Full opacity at rest, 0.7 only while pressed. No hover state anywhere: no
 /// tint, no dimming, no animation.
 struct PressedButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(.primary)
-            .opacity(configuration.isPressed ? 0.7 : 1.0)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1.0) : 0.4)
     }
 }
 
@@ -95,7 +97,7 @@ struct LaunchAtLoginToggle: View {
             Text("Open at Login")
                 .font(.caption)
             // A binding with an action, never onChange: the click is the only write.
-            Toggle("", isOn: Binding(get: { isOn }, set: { login.set($0) }))
+            Toggle("Open at Login", isOn: Binding(get: { isOn }, set: { login.set($0) }))
                 .toggleStyle(.switch)
                 .scaleEffect(0.55, anchor: .leading)
                 .tint(AppColors.brand)
@@ -251,10 +253,8 @@ struct ShortcutSettings: View {
                 .foregroundStyle(Color.white)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(isRecording ? Color.white.opacity(0.10) : AppColors.brand)
-                )
+                .background { RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(isRecording ? Color.white.opacity(0.10) : AppColors.brand) }
                 .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
         .buttonStyle(PressedButtonStyle())
@@ -361,7 +361,7 @@ private struct SegmentStyle: ButtonStyle {
             : Color.white.opacity(configuration.isPressed ? 0.20 : 0.10)
         configuration.label
             .foregroundStyle(selected ? Color.white : Color.primary)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(fill))
+            .background { RoundedRectangle(cornerRadius: 6, style: .continuous).fill(fill) }
             .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 }

@@ -11,13 +11,13 @@ enum PathUtil {
             if let comps = URLComponents(string: s), let p = comps.path.removingPercentEncoding {
                 s = p
             } else if let u = URL(string: s) {
-                s = u.path
+                s = u.fileSystemPath
             }
         }
         s = (s as NSString).expandingTildeInPath
         guard s.hasPrefix("/") else { return nil }
         // standardizedFileURL resolves .. and trailing slash consistently.
-        return URL(fileURLWithPath: s).standardizedFileURL.path
+        return URL(filePath: s, directoryHint: .checkFileSystem).standardizedFileURL.fileSystemPath
     }
 
     /// Wrap a path as a single-quoted shell token.
