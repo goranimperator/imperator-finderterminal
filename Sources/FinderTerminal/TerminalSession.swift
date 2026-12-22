@@ -9,6 +9,8 @@ import SwiftTerm
 ///   using OSC 7 which the system emits because we spawn with TERM_PROGRAM=Apple_Terminal.
 final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     let view: LocalProcessTerminalView
+    /// Held here because the view keeps only a weak reference to it.
+    private let clipboardGuard: ClipboardGuard
     private var started = false
 
     /// The directory both sides currently agree on (normalized). Single source of
@@ -25,8 +27,17 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     /// so a shell that never confirms cannot disable the reverse sync.
     private var awaiting: (dir: String, sentAt: Date)?
 
+    /// Where Finder went while a program was running here. The shell gets it at its next
+    /// prompt, and only the last one counts.
+    private var pendingDir: String?
+
+    /// Fires when the program in the foreground ends. A shell that does not report its folder
+    /// never announces a prompt, so this is the sign to look again.
+    private var foregroundEnd: DispatchSourceProcess?
+
     override init() {
         view = LocalProcessTerminalView(frame: .zero)
+        clipboardGuard = ClipboardGuard(for: view)
         super.init()
         view.processDelegate = self
         applyTheme()
@@ -79,13 +90,58 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
                           execName: nil, currentDirectory: dir)
     }
 
-    /// Finder -> terminal. Only sends `cd` if the folder actually differs.
+    /// Finder -> terminal. Sends `cd` when the folder differs, and only while the shell is
+    /// waiting for a command. Typed at any other time the text went into the program that was
+    /// running: vim lost the line under the cursor and got `cd '...'` in its place.
     func cd(to rawPath: String) {
-        guard started, let path = PathUtil.normalize(rawPath), path != currentDir else { return }
+        guard started, let path = PathUtil.normalize(rawPath) else { return }
+        pendingDir = path
+        sendPendingDir()
+    }
+
+    private func sendPendingDir() {
+        guard started, let path = pendingDir else { return }
+        guard path != currentDir, PathUtil.canBeTyped(path) else { pendingDir = nil; return }
+        guard shellHasTerminal else { waitForShell(); return }
+        pendingDir = nil
         currentDir = path
         awaiting = (path, Date())
         // Ctrl-U clears any half-typed line first so we don't corrupt the user's input.
         view.send(txt: "\u{15}cd \(PathUtil.shellQuote(path))\r")
+    }
+
+    /// True while the shell itself has the terminal. A program it runs in the foreground takes
+    /// the terminal over, in a process group of its own; a job in the background does not. A
+    /// program started with `exec` replaces the shell and cannot be told from it.
+    private var shellHasTerminal: Bool {
+        let shell = view.process.shellPid
+        return shell > 0 && tcgetpgrp(view.process.childfd) == shell
+    }
+
+    /// Look again when the program in the foreground has ended. The next prompt normally comes
+    /// first (`hostCurrentDirectoryUpdate`); then there is nothing left to send here.
+    private func waitForShell() {
+        guard foregroundEnd == nil else { return }
+        let program = tcgetpgrp(view.process.childfd)
+        // Nothing has the terminal in the first moments of a new shell.
+        guard program > 0 else { lookAgainSoon(); return }
+        let end = DispatchSource.makeProcessSource(identifier: program, eventMask: .exit, queue: .main)
+        end.setEventHandler { [weak self] in
+            self?.stopWaitingForShell()
+            self?.lookAgainSoon()
+        }
+        foregroundEnd = end
+        end.activate()
+    }
+
+    private func stopWaitingForShell() {
+        foregroundEnd?.cancel()
+        foregroundEnd = nil
+    }
+
+    /// The shell needs a moment to take the terminal back.
+    private func lookAgainSoon() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.sendPendingDir() }
     }
 
     /// Names of processes currently running under the shell (empty = idle prompt).
@@ -116,9 +172,16 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         guard started else { return }
         let pid = view.process.shellPid
         if pid > 0 { kill(-pid, SIGHUP) }
+        reset()
+    }
+
+    /// Back to the state before `startIfNeeded`.
+    private func reset() {
         started = false
         currentDir = nil
         awaiting = nil
+        pendingDir = nil
+        stopWaitingForShell()
     }
 
     // MARK: LocalProcessTerminalViewDelegate
@@ -131,6 +194,14 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
             return
         }
         awaiting = nil
+        if pendingDir != nil, shellHasTerminal {
+            // The prompt after the program that was in the way. Finder has moved on since, so
+            // the shell follows; the folder in this report is the old one, and sending it back
+            // would undo the user's click.
+            currentDir = path
+            sendPendingDir()
+            return
+        }
         guard path != currentDir else { return }
         currentDir = path
         onDirChangeFromShell?(path)
@@ -141,7 +212,6 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
 
     func processTerminated(source: TerminalView, exitCode: Int32?) {
         // Shell exited (user typed `exit`). Allow a fresh spawn on next open.
-        started = false
-        currentDir = nil
+        reset()
     }
 }

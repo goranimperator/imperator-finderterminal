@@ -20,6 +20,13 @@ enum PathUtil {
         return URL(filePath: s, directoryHint: .checkFileSystem).standardizedFileURL.fileSystemPath
     }
 
+    /// Whether a path can be typed into a terminal. Quotes protect it from the shell, not from
+    /// the line editor in front of the shell, where a control character is a key: a folder with
+    /// Ctrl-U in its name cleared the line, and the rest of the name ran as a command.
+    static func canBeTyped(_ path: String) -> Bool {
+        !path.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7F }
+    }
+
     /// Wrap a path as a single-quoted shell token.
     static func shellQuote(_ path: String) -> String {
         "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"

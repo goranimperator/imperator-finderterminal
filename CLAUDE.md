@@ -60,6 +60,7 @@ One terminal per Finder window, keyed by `CGWindowID`.
 | `WindowTracker.swift` | Accessibility reads/writes plus `AXObserver` notifications |
 | `TerminalPanel.swift` | The terminal window: geometry, fades, key equivalents, sheets |
 | `TerminalSession.swift` | SwiftTerm view, shell process, OSC 7 folder sync |
+| `ClipboardGuard.swift` | Stands in as SwiftTerm's `terminalDelegate`; refuses clipboard reads (OSC 52) |
 | `SpaceReservation.swift` | Private SkyLight calls, the only way to free room in a fullscreen space |
 | `CloseGuard.swift` | CGEventTap for ⌘W, the close button and minimize starts |
 | `FinderBridge.swift` | Apple events to and from Finder |
@@ -76,6 +77,16 @@ Key constraints learned the hard way, do not undo them:
   which makes `TerminalSession` main-actor-isolated; `AppDelegate` and `DockedTerminal` are
   `@MainActor` to match, and `main.swift` enters through `MainActor.assumeIsolated`. Bump the pin
   deliberately and re-check reverse video (`printf '\e[7m x \e[0m'`) and the scroller after.
+- `ClipboardGuard` forwards every `TerminalViewDelegate` method to the view, typing included. After
+  a SwiftTerm bump, compare its methods with the protocol: one the protocol gives a default is
+  silently lost here, and the build says nothing.
+- Nothing is typed into the terminal unless the shell itself has it (`shellHasTerminal`:
+  `tcgetpgrp` on the pty equals the shell's pid). `cd '...'` typed while vim was open went into the
+  file and deleted the line under the cursor. A folder change that comes at another time waits in
+  `pendingDir`. A path with a control character is never typed: Ctrl-U in a folder's name let the
+  rest of the name run as a command.
+- `onDisappear` does not come when a panel or window closes, since the view stays inside it. What
+  has to end with the window listens for `NSWindow.willCloseNotification`.
 - The app target builds in Swift 6 language mode with the Xcode 27 template settings in
   `Package.swift`: main actor by default, `NonisolatedNonsendingByDefault`,
   `InferIsolatedConformances` and `MemberImportVisibility`. SwiftTerm keeps its own mode. Swift 6

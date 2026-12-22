@@ -73,7 +73,8 @@ the hotkey again to close it and give Finder its size back. With no Finder windo
 opens one and docks to it.
 
 - **Two-way folder sync.** Click into another folder in Finder and the shell follows. `cd` in the
-  shell and Finder follows.
+  shell and Finder follows. While a program runs in the terminal, the shell waits: it moves to the
+  last folder you clicked when the program ends.
 - **Resize.** Drag the pill in the gap to resize both windows at once. Drag the terminal's outer
   edge to resize only the terminal.
 - **Fullscreen.** A Finder window in native fullscreen docks the same way as a normal one.
@@ -210,6 +211,7 @@ needs Screen Recording permission.
 | `Sources/FinderTerminal/WindowTracker.swift` | Accessibility reads and writes, window notifications |
 | `Sources/FinderTerminal/TerminalPanel.swift` | The terminal window: geometry, fades, key equivalents |
 | `Sources/FinderTerminal/TerminalSession.swift` | SwiftTerm view, shell process, folder sync |
+| `Sources/FinderTerminal/ClipboardGuard.swift` | Keeps programs in the terminal from reading the clipboard |
 | `Sources/FinderTerminal/SpaceReservation.swift` | Private SkyLight calls for fullscreen spaces |
 | `Sources/FinderTerminal/CloseGuard.swift` | Event tap for `⌘W`, close button and minimize |
 | `Sources/FinderTerminal/FinderBridge.swift` | Apple events to and from Finder |
@@ -231,6 +233,10 @@ needs Screen Recording permission.
   so docking can be off on secondary displays. Single display is exact.
 - **Non-zsh shells.** OSC 7 comes from the system zsh wiring, so bash and fish do not emit it and
   only the Finder-to-terminal direction syncs.
+- **A shell inside the shell.** The app follows the shell it started. In tmux, in `sudo -s` or over
+  ssh, a click in Finder does not move the inner shell.
+- **Clipboard.** A program in the terminal can put text on the clipboard (OSC 52). It cannot read it.
+- **Folder names with control characters** are skipped: the shell stays where it is.
 - **Mission Control** shows the Finder window and the terminal as two tiles. macOS has no
   cross-app window grouping, so they cannot be merged into one, but Settings can keep the terminal
   out of the overview entirely, which leaves the Finder window there alone. Off by default.

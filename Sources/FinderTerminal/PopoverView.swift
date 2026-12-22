@@ -1,3 +1,4 @@
+import Combine
 import Observation
 import SwiftUI
 import ServiceManagement
@@ -235,8 +236,12 @@ struct ShortcutSettings: View {
             Spacer(minLength: 8)
             shortcutButton
         }
-        // The host may close mid-recording: release the key monitor, or it
-        // keeps swallowing every keyDown in the app.
+        // The recording ends with the window it was started in. `onDisappear` is not enough:
+        // it does not come when a panel or a window closes, because the view stays inside it.
+        // The monitor then went on swallowing every key in the app, the terminals' included,
+        // until a key with a modifier became the new shortcut.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in stopRecording() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in stopRecording() }
         .onDisappear { stopRecording() }
     }
 
@@ -263,7 +268,13 @@ struct ShortcutSettings: View {
 
     private func startRecording() {
         isRecording = true
-        recordMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+        let window = NSApp.keyWindow ?? NSApp.currentEvent?.window
+        recordMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak window] event in
+            // Typed in another of the app's windows: not a shortcut, so it goes where it was meant.
+            if let window, event.window !== window {
+                stopRecording()
+                return event
+            }
             if event.keyCode == 53 {              // Escape cancels
                 stopRecording()
                 return nil
