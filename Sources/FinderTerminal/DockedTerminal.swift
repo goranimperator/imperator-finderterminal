@@ -394,13 +394,15 @@ final class DockedTerminal {
     /// activates on the first geometry notification: which only arrives when
     /// the window really moves, so inner drags (text selection, file
     /// marquee) never drive the panel.
+    ///
+    /// Every click in every app comes here, so one outside the frame we already hold is turned
+    /// away without asking Finder.
     func armDrag() {
-        guard docked, let f = tracker.currentFrame(),
-              f.contains(NSEvent.mouseLocation) else {
-            pendingDragAnchor = nil
-            return
-        }
-        pendingDragAnchor = (f, NSEvent.mouseLocation)
+        pendingDragAnchor = nil
+        let mouse = NSEvent.mouseLocation
+        guard docked, lastFinderFrame?.contains(mouse) ?? true,
+              let f = tracker.currentFrame(), f.contains(mouse) else { return }
+        pendingDragAnchor = (f, mouse)
         wake()
     }
 
@@ -468,9 +470,11 @@ final class DockedTerminal {
     }
 
     func settleDrag() {
+        // Only a click on our window can have moved it. The order is another matter: a menu
+        // raises a window too, and putting the panel back over it asks Finder nothing.
+        if pendingDragAnchor != nil || dragBase != nil { redock() }
         dragBase = nil
         pendingDragAnchor = nil
-        redock()
         reassertOrder()
     }
 
@@ -572,8 +576,11 @@ final class DockedTerminal {
             SpaceReservation.clear(space: space)
             reservedSpace = nil
         } else {
+            // Read before the write: Finder has applied it by the time the write returns, and
+            // a wait for a change that has already come runs its whole 0.15 s.
+            let before = tracker.currentFrame()
             tracker.adjust(side: previous, by: shrunkBy)
-            if let f = tracker.currentFrame() { _ = tracker.settledFrame(after: f) }
+            if let before, shrunkBy != 0 { _ = tracker.settledFrame(after: before) }
         }
         shrunkBy = 0
         side = newSide
@@ -684,10 +691,7 @@ final class DockedTerminal {
             }
             return
         }
-        // The window took its size and its fullscreen space with it: nothing to give back.
-        shrunkBy = 0
-        reservedSpace = nil
-        docked = false
+        forgetWindow()
         teardown()
 
         // Warn per the ALERTS setting; Cancel re-docks the session to a new window.
@@ -698,14 +702,33 @@ final class DockedTerminal {
             case .alertFirstButtonReturn:
                 finish()
             case .alertSecondButtonReturn:
-                // Cancel: the shell lives on in a new window, on the folder it was showing.
-                let folder = session.currentDir
-                finish(endingShell: false)
-                onWantsNewWindow?(session, folder)
+                moveToNewWindow()
             default:
                 break   // superseded (.stop): a newer alert owns the decision
             }
         }
+    }
+
+    /// Finder quit, or crashed, and took its windows along. Accessibility reports nothing then.
+    func finderQuit() {
+        forgetWindow()
+        if isBusy { moveToNewWindow() } else { finish() }
+    }
+
+    /// The window took its size and its fullscreen space with it: nothing to give back.
+    private func forgetWindow() {
+        shrunkBy = 0
+        reservedSpace = nil
+        docked = false
+    }
+
+    /// The shell lives on in a new window, on the folder it was showing.
+    private func moveToNewWindow() {
+        let folder = session.currentDir
+        session.onDirChangeFromShell = nil      // no window of ours is left for it to steer
+        session.onExit = nil
+        finish(endingShell: false)
+        onWantsNewWindow?(session, folder)
     }
 
     /// A close was intercepted BEFORE Finder acted on it (Cmd-W or the red

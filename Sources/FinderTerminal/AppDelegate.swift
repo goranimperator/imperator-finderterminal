@@ -8,7 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var panel: MenuBarPanel!
     private var hotkey: Hotkey?
-    private var closeGuard: CloseGuard?
+    private let closeGuard = CloseGuard()
     private var mouseMonitors: [Any] = []
 #if DEBUG
     private var devRemote: DevRemote?
@@ -17,11 +17,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastSettingsFingerprint = ""
 
     /// One terminal per Finder window, keyed by CGWindowID.
-    private var terminals: [CGWindowID: DockedTerminal] = [:]
+    private var terminals: [CGWindowID: DockedTerminal] = [:] {
+        didSet { if terminals.isEmpty != oldValue.isEmpty { watchInput(!terminals.isEmpty) } }
+    }
     /// Pre-spawned shell so the next open shows a ready prompt instantly.
     private var spareSession: TerminalSession?
-    /// A terminal is on its way to a window. Another press of the hotkey would send a second one.
-    private var opening = false
+    /// Terminals on their way to a window. Another press of the hotkey would send one more.
+    private var opening = 0
 
     /// Quake fallback (no Accessibility): a single free-floating terminal.
     private var quakeSession: TerminalSession?
@@ -99,10 +101,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self, selector: #selector(spaceChanged),
             name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
 
-        // Cmd-H in Finder takes its windows away, and Accessibility says nothing about it.
-        for name in [NSWorkspace.didHideApplicationNotification, NSWorkspace.didUnhideApplicationNotification] {
+        // Cmd-H in Finder takes its windows away, and so does a crash. Accessibility reports
+        // neither.
+        for name in [NSWorkspace.didHideApplicationNotification, NSWorkspace.didUnhideApplicationNotification,
+                     NSWorkspace.didTerminateApplicationNotification] {
             NSWorkspace.shared.notificationCenter.addObserver(
-                self, selector: #selector(appHiddenOrShown(_:)), name: name, object: nil)
+                self, selector: #selector(appCameOrWent(_:)), name: name, object: nil)
         }
 
         // Coming forward must lift the Finder window with us, not just the panel.
@@ -110,25 +114,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self, selector: #selector(appBecameActive),
             name: NSApplication.didBecomeActiveNotification, object: nil)
 
-        // Mouse-riding drag follow + z-order upkeep, fanned out to every terminal.
-        mouseMonitors = [
-            NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown], handler: { [weak self] _ in
-                self?.terminals.values.forEach { $0.armDrag() }
-            }),
-            NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged], handler: { [weak self] _ in
-                self?.terminals.values.forEach { $0.predictDragPosition() }
-            }),
-            NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp], handler: { [weak self] _ in
-                self?.terminals.values.forEach { $0.settleDrag() }
-            }),
-        ].compactMap { $0 }
-
         hotkey = Hotkey { [weak self] in self?.toggleTerminal() }
 
         // Catch every close route before Finder acts on it, so the warning can
         // veto the close and the window survives a Cancel.
-        let tap = CloseGuard()
-        tap.onCmdW = { [weak self] in
+        closeGuard.onCmdW = { [weak self] in
             // confirmClose handles both busy (ask) and idle (close immediately).
             // Two focus cases: Finder frontmost (its front window has a
             // terminal), or our own terminal panel focused: the panel steals
@@ -138,7 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async { t.confirmClose() }
             return true
         }
-        tap.onCloseButtonClick = { [weak self] point in
+        closeGuard.onCloseButtonClick = { [weak self] point in
             // A click on the red button of a guarded window: swallow it so the
             // window stays put, and ask instead.
             guard let self,
@@ -147,7 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async { t.confirmClose() }
             return true
         }
-        tap.onMinimizeStart = { [weak self] point in
+        closeGuard.onMinimizeStart = { [weak self] point in
             guard let self else { return }
             // A click carries a location to hit-test; Cmd-M applies to whichever
             // Finder window is focused.
@@ -160,7 +150,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 _ = t.minimizeStarting(at: nil)
             }
         }
-        closeGuard = tap
 
         // Debug only, deliberately: DevRemote takes commands from any process on
         // the machine, and this app holds Accessibility, Automation and Input
@@ -201,18 +190,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         quakeSession?.terminate()
     }
 
+    /// The tap sees every key and click on this Mac, and the monitors every drag. They run only
+    /// while there is a terminal for them to look after.
+    private func watchInput(_ on: Bool) {
+        mouseMonitors.forEach(NSEvent.removeMonitor)
+        mouseMonitors = []
+        guard on else { closeGuard.stop(); return }
+        closeGuard.start()
+        // Mouse-riding drag follow + z-order upkeep, fanned out to every terminal.
+        mouseMonitors = [
+            NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown], handler: { [weak self] _ in
+                self?.terminals.values.forEach { $0.armDrag() }
+            }),
+            NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged], handler: { [weak self] _ in
+                self?.terminals.values.forEach { $0.predictDragPosition() }
+            }),
+            NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp], handler: { [weak self] _ in
+                self?.terminals.values.forEach { $0.settleDrag() }
+            }),
+        ].compactMap { $0 }
+    }
+
     // MARK: Toggle / open
 
     @objc private func toggleTerminal() {
         guard WindowTracker.isTrusted else { toggleQuake(); return }
-        guard !opening else { return }
+        guard opening == 0 else { return }
         retireQuake()
         if toggleOnFrontWindow() { return }
         // AX can be transiently slow: ask once more before opening a new window.
-        opening = true
+        opening += 1
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
             guard let self else { return }
-            opening = false
+            opening -= 1
             if toggleOnFrontWindow() { return }
             devLog("no window to dock to -> opening new window")
             openWindow(for: readySession())
@@ -268,7 +278,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         t.onWantsNewWindow = { [weak self] session, folder in
             self?.openWindow(for: session, at: folder)
         }
-        closeGuard?.start()
         if session === spareSession { spareSession = nil }
         refillSpare()
         return true
@@ -276,7 +285,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Give `session` a Finder window of its own, on `folder` or the home folder.
     private func openWindow(for session: TerminalSession, at folder: String? = nil) {
-        opening = true
+        opening += 1
         FinderBridge.openNewWindow(at: folder) { [weak self] id in
             self?.dock(session, toNewWindow: id)
         }
@@ -292,9 +301,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
-        opening = false
-        // No window for it. The spare shell waits for the next press, any other one ends here.
-        if !dock(session, to: new), session !== spareSession { session.terminate() }
+        opening -= 1
+        if dock(session, to: new) || session === spareSession { return }
+        // No window for a shell that has to live on. It comes up in the panel that needs none,
+        // and the next press docks it from there.
+        guard quakeSession == nil else { session.terminate(); return }
+        quakeSession = session
+        toggleQuake()
     }
 
     /// The shell for the next terminal. It stays the spare one until it is docked.
@@ -385,9 +398,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         terminals.values.forEach { $0.spaceChanged() }
     }
 
-    @objc private func appHiddenOrShown(_ note: Notification) {
+    @objc private func appCameOrWent(_ note: Notification) {
         let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
         guard app?.bundleIdentifier == "com.apple.finder" else { return }
+        if note.name == NSWorkspace.didTerminateApplicationNotification {
+            terminals.values.forEach { $0.finderQuit() }
+            return
+        }
         // The windows come back a moment after the notification (up to 50 ms, measured).
         for delay in [0.0, 0.1, 0.3] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in

@@ -64,7 +64,7 @@ One terminal per Finder window, keyed by `CGWindowID`.
 | `TerminalSession.swift` | SwiftTerm view, shell process, OSC 7 folder sync |
 | `ClipboardGuard.swift` | Stands in as SwiftTerm's `terminalDelegate`; refuses clipboard reads (OSC 52) |
 | `SpaceReservation.swift` | Private SkyLight calls, the only way to free room in a fullscreen space |
-| `CloseGuard.swift` | CGEventTap for ⌘W, the close button and minimize starts, made when the first terminal opens |
+| `CloseGuard.swift` | CGEventTap for ⌘W, the close button and minimize starts; on only while a terminal is open |
 | `FinderBridge.swift` | Apple events to and from Finder |
 | `TerminalTheme.swift` | Terminal.app profile decoding and the bundled presets |
 | `MenuBarPanel.swift` | The menu bar panel itself: surface, corner, placement, dismissal |
@@ -120,6 +120,14 @@ Key constraints learned the hard way, do not undo them:
   terminal, on the same `WindowTracker` that is then docked to. Two terminals on one window both
   take their room from it. A window we open ourselves is found by its number and not as "the front
   one": Finder's `id` of a window IS its `CGWindowID` (measured).
+- The event tap and the mouse monitors run only while a terminal is open (`AppDelegate.watchInput`).
+  macOS reports a tap that we switched off ourselves as `tapDisabledByUserInput` too, so `CloseGuard`
+  switches it back on only while there is something to guard.
+- Finder has applied an Accessibility resize by the time the write returns (about 23 ms, measured).
+  Read the frame BEFORE the write and wait for it to differ; read after, the wait runs its whole
+  0.15 s on the main thread, and every key on the Mac waits with it.
+- Finder's windows can go without a "destroyed" notification: when it is hidden, quits or crashes.
+  `AppDelegate.appCameOrWent` listens for those.
 - Fullscreen transitions emit a false "window destroyed" notification. Verify with
   `WindowTracker.exists` before tearing a terminal down.
 - The panel follows from a `CADisplayLink` that pauses when idle. Drags are coalesced to one apply

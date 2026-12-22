@@ -21,11 +21,24 @@ final class CloseGuard {
     /// A mouse-down we swallowed: its mouse-up has to go too, or Finder sees a
     /// stray click on the button.
     private var swallowingClick = false
+    /// Whether there is a window to guard.
+    private var on = false
 
     /// Start listening. macOS refuses the tap until the app has Accessibility, and that can be
-    /// granted while the app runs, so every terminal that opens calls this.
+    /// granted while the app runs, so it is made here and not at launch.
     func start() {
-        guard tap == nil else { return }
+        on = true
+        if tap == nil { makeTap() }
+        if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+    }
+
+    /// Let every key and click on this Mac pass without going through us.
+    func stop() {
+        on = false
+        if !swallowingClick, let tap { CGEvent.tapEnable(tap: tap, enable: false) }
+    }
+
+    private func makeTap() {
         let mask = CGEventMask(1 << CGEventType.keyDown.rawValue)
             | CGEventMask(1 << CGEventType.leftMouseDown.rawValue)
             | CGEventMask(1 << CGEventType.leftMouseUp.rawValue)
@@ -47,7 +60,6 @@ final class CloseGuard {
         }
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
         // Taps silently receive nothing without Input Monitoring on recent
         // macOS: surface the grant state for diagnosis.
         let hid = IOHIDCheckAccess(kIOHIDRequestTypeListenEvent)
@@ -55,9 +67,9 @@ final class CloseGuard {
     }
 
     private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
-        // The system disables taps that stall; re-enable.
+        // The system disables taps that stall; re-enable. It also says so after our own stop().
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            if on, let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             return Unmanaged.passUnretained(event)
         }
 
@@ -74,6 +86,7 @@ final class CloseGuard {
         case .leftMouseUp:
             guard swallowingClick else { return Unmanaged.passUnretained(event) }
             swallowingClick = false
+            if !on { stop() }       // it had to wait for this
             return nil
         case .keyDown:
             // Cmd-M minimises: observe it, let it through.
