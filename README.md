@@ -212,6 +212,7 @@ needs Screen Recording permission.
 |---|---|
 | `Sources/FinderTerminal/AppDelegate.swift` | Menu bar item, hotkey, per-window terminals, settings fan-out |
 | `Sources/FinderTerminal/DockedTerminal.swift` | One Finder window plus its terminal: docking, following, resizing, teardown |
+| `Sources/FinderTerminal/EdgeDrag.swift` | A dragged edge: from mouse movement to whole points |
 | `Sources/FinderTerminal/WindowTracker.swift` | Accessibility reads and writes, window notifications |
 | `Sources/FinderTerminal/TerminalPanel.swift` | The terminal window: geometry, fades, key equivalents |
 | `Sources/FinderTerminal/TerminalSession.swift` | SwiftTerm view, shell process, folder sync |
@@ -230,7 +231,7 @@ needs Screen Recording permission.
 | `Sources/FinderTerminal/URL+FileSystemPath.swift` | `URL.fileSystemPath`: a path as the old `path` property gave it, decoded and with no trailing slash |
 | `Sources/FinderTerminal/DevRemote.swift` | Headless control for verification, debug builds only |
 | `Sources/FinderTerminal/main.swift` | Entry point |
-| `Tests/FinderTerminalTests/` | Unit tests: paths, themes, colors, version numbers |
+| `Tests/FinderTerminalTests/` | Unit tests: paths, dragged edges, themes, colors, version numbers |
 
 ## Known limits
 

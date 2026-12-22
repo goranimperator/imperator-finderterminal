@@ -58,6 +58,7 @@ One terminal per Finder window, keyed by `CGWindowID`.
 |------|------|
 | `AppDelegate.swift` | Menu bar item, hotkey, terminal registry, settings fan-out, top-of-screen fallback panel |
 | `DockedTerminal.swift` | One Finder window and its terminal: docking, following, resizing, teardown |
+| `EdgeDrag.swift` | A dragged edge, mouse movement to whole points (unit tested) |
 | `WindowTracker.swift` | Accessibility reads/writes plus `AXObserver` notifications |
 | `TerminalPanel.swift` | The terminal window: geometry, fades, key equivalents, sheets |
 | `TerminalSession.swift` | SwiftTerm view, shell process, OSC 7 folder sync |
@@ -115,7 +116,8 @@ Key constraints learned the hard way, do not undo them:
 - Fullscreen transitions emit a false "window destroyed" notification. Verify with
   `WindowTracker.exists` before tearing a terminal down.
 - The panel follows from a `CADisplayLink` that pauses when idle. Drags are coalesced to one apply
-  per frame.
+  per frame. A resize ends in that tick, when the button is up: the drag handles are in our own
+  panel, so the global mouse monitors never see their events.
 - `UpdateChecker` makes the app's **only** network request: one `GET` a day to
   `api.github.com/repos/goranimperator/imperator-finderterminal/releases/latest`, carrying nothing
   but the app's name and version as the User-Agent GitHub requires. Do not widen what it sends, do

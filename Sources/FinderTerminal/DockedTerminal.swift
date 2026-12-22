@@ -35,9 +35,9 @@ final class DockedTerminal {
     private var splitterDragging = false
     /// When the last AX geometry notification arrived: gates the follow poll.
     private var lastGeometryEvent = Date.distantPast
-    /// Drag deltas waiting for the next display tick.
-    private var pendingSplitter: CGFloat = 0
-    private var pendingOuter: CGFloat = 0
+    /// The two edges being dragged. Drags only add up here; the display tick applies them.
+    private var splitter = EdgeDrag()
+    private var outerEdge = EdgeDrag()
     /// Dock geometry from before the window went fullscreen: the frame macOS
     /// restores on the way out still has this shrink applied. Optional rather
     /// than a zero sentinel: the shrink itself may be zero or negative.
@@ -159,70 +159,61 @@ final class DockedTerminal {
         session.onDirChangeFromShell = { path in
             FinderBridge.navigate(to: path)
         }
-        // Drags only accumulate here; the display tick applies them. A resize per
-        // mouse event means an AX (or space) write per event, which Finder cannot
-        // keep up with: the deltas pile into visible lag.
+        // A resize per mouse event means an AX (or space) write per event, which Finder
+        // cannot keep up with: the deltas pile into visible lag. One per display tick is enough.
         panel.onResizeDrag = { [weak self] delta in
             guard let self, self.docked else { return }
             self.splitterDragging = true
-            self.pendingSplitter += delta
+            self.splitter.add(delta)
             self.wake()
         }
         panel.onBottomResizeDrag = { [weak self] delta in
             guard let self, self.docked else { return }
             self.splitterDragging = true
-            self.pendingOuter += delta
+            // Mirrored in a fullscreen space, where this edge is the screen's.
+            self.outerEdge.add(self.reservedSpace == nil ? delta : -delta)
             self.wake()
         }
     }
 
-    /// Splitter edge: trade extent with the Finder window (or with the reserved
-    /// strip when it is fullscreen).
-    private func applySplitter(_ delta: CGFloat) {
-        guard docked, let f = tracker.currentFrame() else { return }
-        let finderExtent = side.isVertical ? f.width : f.height
-        let clamped = max(TerminalPanel.minTerminalHeight - terminalHeight,
-                          min(delta, finderExtent - 300))
-        // Whole points only: fractional geometry leaves a blurred seam between
-        // the two windows (and collapses a fullscreen space outright). Carry the
-        // sub-point remainder to the next tick so slow drags still track.
-        let step = (terminalHeight + clamped).rounded() - terminalHeight
-        guard abs(step) >= 1 else { pendingSplitter += clamped; return }
+    /// Resize by what the edges have moved since the last tick. False when neither has.
+    private func applyResizeDrag() -> Bool {
+        guard docked, splitter.moved || outerEdge.moved, let f = tracker.currentFrame() else { return false }
+        let smallest = TerminalPanel.minTerminalHeight
+        // What Finder can still give before it is down to its own smallest size.
+        let largest = terminalHeight + max(0, (side.isVertical ? f.width : f.height) - 300)
+
+        // The splitter trades extent with the Finder window, or with the reserved strip when it
+        // is fullscreen.
+        if let height = splitter.extent(from: terminalHeight, atLeast: smallest, atMost: largest) {
+            if let space = reservedSpace {
+                reserveStrip(height, in: space, from: f, live: true)
+            } else {
+                tracker.adjust(side: side, by: terminalHeight - height)
+                shrunkBy += height - terminalHeight
+                terminalHeight = height
+                redock()
+            }
+        }
+        // The outer edge is the terminal's own size. In a fullscreen space it is the screen
+        // edge, so the strip changes instead.
         if let space = reservedSpace {
-            reserveStrip(terminalHeight + step, in: space, from: f, live: true)
-        } else {
-            tracker.adjust(side: side, by: -step)
-            shrunkBy += step
-            terminalHeight += step
+            if let height = outerEdge.extent(from: terminalHeight, atLeast: smallest, atMost: largest) {
+                reserveStrip(height, in: space, from: f, live: true)
+            }
+        } else if let height = outerEdge.extent(from: terminalHeight, atLeast: smallest, atMost: .infinity) {
+            terminalHeight = height
             redock()
         }
-    }
-
-    /// Outer edge: the terminal's own size. In a fullscreen space that edge is
-    /// the screen edge, so the strip has to change instead (mirrored).
-    private func applyOuter(_ delta: CGFloat) {
-        guard docked else { return }
-        if let space = reservedSpace, let f = tracker.currentFrame() {
-            let wanted = max(TerminalPanel.minTerminalHeight, terminalHeight - delta).rounded()
-            guard abs(wanted - terminalHeight) >= 1 else { pendingOuter += delta; return }
-            reserveStrip(wanted, in: space, from: f, live: true)
-            return
-        }
-        let wanted = max(TerminalPanel.minTerminalHeight, terminalHeight + delta).rounded()
-        guard abs(wanted - terminalHeight) >= 1 else { pendingOuter += delta; return }
-        terminalHeight = wanted
-        redock()
-    }
-
-    /// Apply whatever the drag accumulated since the last tick.
-    private func flushPendingDrag() -> Bool {
-        guard pendingSplitter != 0 || pendingOuter != 0 else { return false }
-        let splitter = pendingSplitter, outer = pendingOuter
-        pendingSplitter = 0
-        pendingOuter = 0
-        if splitter != 0 { applySplitter(splitter) }
-        if outer != 0 { applyOuter(outer) }
         return true
+    }
+
+    /// The edge was let go: take the last of the movement and leave nothing for the next drag.
+    private func endResizeDrag() {
+        _ = applyResizeDrag()
+        splitter = EdgeDrag()
+        outerEdge = EdgeDrag()
+        splitterDragging = false
     }
 
     /// Inset the fullscreen space's layout by `height` + gap, so its window is
@@ -492,15 +483,6 @@ final class DockedTerminal {
     func settleDrag() {
         dragBase = nil
         pendingDragAnchor = nil
-        if splitterDragging {
-            splitterDragging = false
-            _ = flushPendingDrag()          // whatever the last tick missed
-            if let space = reservedSpace, let f = tracker.currentFrame() {
-                // Re-assert the final strip and let the frame settle now that the
-                // per-event work is over.
-                reserveStrip(terminalHeight, in: space, from: f)
-            }
-        }
         redock()
         reassertOrder()
     }
@@ -519,10 +501,10 @@ final class DockedTerminal {
 
     @objc private func followTick() {
         guard panel.isShown else { displayLink?.isPaused = true; return }
-        // Self-heal: a mouse-up we never saw (space switch, lost event) must not
-        // leave the drag flag set: that would kill the follow prediction.
-        if splitterDragging, NSEvent.pressedMouseButtons & 1 == 0 { splitterDragging = false }
-        if flushPendingDrag() { return }
+        // The end of a resize is read here and not from a mouse-up: one can go missing in a
+        // space switch, and the drag flag left set would kill the follow prediction.
+        if splitterDragging, NSEvent.pressedMouseButtons & 1 == 0 { endResizeDrag() }
+        if applyResizeDrag() { return }
         guard dragBase == nil else { return }
         // Each poll costs two AX round trips into Finder. Idle windows are the
         // normal case, so stop the link entirely and let `wake()` restart it:
@@ -647,13 +629,13 @@ final class DockedTerminal {
     /// Dev: drive the splitter without a mouse.
     func devSplitterDrag(_ delta: CGFloat) {
         panel.onResizeDrag?(delta)
-        _ = flushPendingDrag()      // the display tick would do this
+        _ = applyResizeDrag()       // the display tick would do this
     }
 
     /// Dev: drive the outer edge without a mouse.
     func devOuterDrag(_ delta: CGFloat) {
         panel.onBottomResizeDrag?(delta)
-        _ = flushPendingDrag()
+        _ = applyResizeDrag()
     }
 #endif
 
