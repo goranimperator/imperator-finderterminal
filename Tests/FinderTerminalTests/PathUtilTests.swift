@@ -3,24 +3,24 @@ import Testing
 @testable import FinderTerminal
 
 @Test func aFolderHasOneForm() {
-    #expect(PathUtil.normalize("/Users/me/Documents/") == "/Users/me/Documents")
-    #expect(PathUtil.normalize("/Users/me/a/../b") == "/Users/me/b")
+    #expect(PathUtil.normalize("/Users/Shared/Documents/") == "/Users/Shared/Documents")
+    #expect(PathUtil.normalize("/Users/Shared/a/../b") == "/Users/Shared/b")
     #expect(PathUtil.normalize("/") == "/")
     #expect(PathUtil.normalize("/private/tmp") == "/tmp")
-    #expect(PathUtil.normalize("/Users/me/50% off") == "/Users/me/50% off")
-    #expect(PathUtil.normalize("/Users/me/ends with a space /") == "/Users/me/ends with a space ")
+    #expect(PathUtil.normalize("/Users/Shared/50% off") == "/Users/Shared/50% off")
+    #expect(PathUtil.normalize("/Users/Shared/ends with a space /") == "/Users/Shared/ends with a space ")
     #expect(PathUtil.normalize("") == nil)
     #expect(PathUtil.normalize("Documents") == nil)
 }
 
 @Test func aReportIsDecodedOnce() {
     let me = ["Gorans-Mac.local"]
-    #expect(PathUtil.folder(inReport: "file://Gorans-Mac.local/Users/me/My%20Folder", from: me) == "/Users/me/My Folder")
+    #expect(PathUtil.folder(inReport: "file://Gorans-Mac.local/Users/Shared/My%20Folder", from: me) == "/Users/Shared/My Folder")
     #expect(PathUtil.folder(inReport: "file://Gorans-Mac.local/tmp/a%2520b", from: me) == PathUtil.normalize("/tmp/a%20b"))
-    #expect(PathUtil.folder(inReport: "file://Gorans-Mac.local/Users/me/50%25%20off", from: me) == "/Users/me/50% off")
-    #expect(PathUtil.folder(inReport: "file://Gorans-Mac.local/Users/me/caf%C3%A9%23%3F", from: me) == "/Users/me/café#?")
-    #expect(PathUtil.folder(inReport: "file://Gorans-Mac.local/Users/me/space%20", from: me) == "/Users/me/space ")
-    #expect(PathUtil.folder(inReport: "/Users/me/plain", from: me) == "/Users/me/plain")
+    #expect(PathUtil.folder(inReport: "file://Gorans-Mac.local/Users/Shared/50%25%20off", from: me) == "/Users/Shared/50% off")
+    #expect(PathUtil.folder(inReport: "file://Gorans-Mac.local/Users/Shared/caf%C3%A9%23%3F", from: me) == "/Users/Shared/café#?")
+    #expect(PathUtil.folder(inReport: "file://Gorans-Mac.local/Users/Shared/space%20", from: me) == "/Users/Shared/space ")
+    #expect(PathUtil.folder(inReport: "/Users/Shared/plain", from: me) == "/Users/Shared/plain")
 }
 
 @Test func aReportFromAnotherComputerIsRefused() {
