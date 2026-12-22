@@ -75,6 +75,9 @@ opens one and docks to it.
 - **Two-way folder sync.** Click into another folder in Finder and the shell follows. `cd` in the
   shell and Finder follows. While a program runs in the terminal, the shell waits: it moves to the
   last folder you clicked when the program ends.
+- **Several windows and tabs.** Each Finder window can have a terminal of its own, and a terminal
+  only follows and steers its own window. A window with tabs has one terminal. It goes along to the
+  tab you choose, into that tab's folder. When you close a tab, it goes on with the next one.
 - **Resize.** Drag the pill in the gap to resize both windows at once. Drag the terminal's outer
   edge to resize only the terminal.
 - **Fullscreen.** A Finder window in native fullscreen docks the same way as a normal one.
@@ -115,7 +118,7 @@ the real Finder: a separate window, anchored to the Finder window and moved with
 
 - **Background menu-bar app** (`LSUIElement`, no Dock icon). One package dependency,
   [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm), pinned to an exact version in `Package.swift`.
-- The frontmost Finder folder is read over Apple events. Position, size and fullscreen state are
+- The folder of a Finder window is read and changed over Apple events. Position, size and fullscreen state are
   read and written over the Accessibility API, and an `AXObserver` reports moves, resizes,
   minimize, fullscreen transitions and closes.
 - The panel follows the Finder window from a `CADisplayLink`, one apply per frame, and pauses when
@@ -250,7 +253,8 @@ needs Screen Recording permission.
   cross-app window grouping, so they cannot be merged into one, but Settings can keep the terminal
   out of the overview entirely, which leaves the Finder window there alone. Off by default.
 - **Private API.** Fullscreen docking depends on SkyLight and may stop working on a future macOS.
-  Everything else uses public API.
+  One private Accessibility call tells Finder's windows and tabs apart. Without it the app goes by
+  their position and size, which tabs share. Everything else uses public API.
 - Not sandboxed, so not App Store material. It needs to spawn a PTY, send Apple events and use the
   Accessibility API.
 

@@ -6,16 +6,16 @@ import ApplicationServices
 /// navigation/close events.
 final class WindowTracker {
     private var observer: AXObserver?
+    private var observing: [(element: AXUIElement, note: String)] = []
     private(set) var window: AXUIElement?
     /// The window server's number for the tracked window, which is Finder's own `id` for it too.
-    /// Found when attaching, before anything is resized: the two are matched by frame, and the
-    /// server's list lags behind Accessibility writes.
     private(set) var windowID: CGWindowID?
 
     var onGeometryChange: (() -> Void)?   // moved / resized
     var onFolderChange: (() -> Void)?     // title changed ~= navigated
     var onWindowClosed: (() -> Void)?     // window destroyed
     var onVisibilityChange: (() -> Void)? // minimised / restored
+    var onMainWindowChange: (() -> Void)? // another Finder window, or another tab, came forward
 
     static var isTrusted: Bool { AXIsProcessTrusted() }
 
@@ -85,6 +85,28 @@ final class WindowTracker {
         return nil
     }
 
+    /// Go on with the window that `other` is attached to.
+    func move(to other: WindowTracker) {
+        stopObserving()
+        window = other.window
+        windowID = other.windowID
+        startObserving()
+    }
+
+    /// True when the window has more tabs than the one in front. Finder makes a window of every
+    /// tab, all with the same frame, and Accessibility lists only the one that is shown.
+    var hasTabs: Bool {
+        var children: CFTypeRef?
+        guard let w = window,
+              AXUIElementCopyAttributeValue(w, kAXChildrenAttribute as CFString, &children) == .success,
+              let parts = children as? [AXUIElement] else { return false }
+        return parts.contains { part in
+            var tabs: CFIndex = 0
+            return AXUIElementGetAttributeValueCount(part, kAXTabsAttribute as CFString, &tabs) == .success
+                && tabs > 1
+        }
+    }
+
     /// Is this window still known to the window server (any space)?
     static func exists(windowID: CGWindowID) -> Bool {
         guard let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID)
@@ -148,13 +170,26 @@ final class WindowTracker {
         return currentFrame()
     }
 
-    /// CGWindowID of the tracked window, resolved by matching the AX frame
-    /// against Finder's on-screen windows.
+    /// Accessibility's own number for a window. Private, but the only exact answer: the frame
+    /// cannot tell two tabs apart, nor two windows of the same size in the same place.
+    private static let numberOf: (@convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError)? = {
+        let everywhere = UnsafeMutableRawPointer(bitPattern: -2)    // RTLD_DEFAULT
+        guard let ptr = dlsym(everywhere, "_AXUIElementGetWindow") else { return nil }
+        return unsafeBitCast(ptr, to: (@convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError).self)
+    }()
+
+    /// CGWindowID of the tracked window.
     private func windowNumber() -> CGWindowID? {
+        if let numberOf = Self.numberOf {
+            var id: CGWindowID = 0
+            guard let window, numberOf(window, &id) == .success, id != 0 else { return nil }
+            return id
+        }
+        // A macOS without that call: match the AX frame against Finder's windows.
         // On-screen first (cheapest, unambiguous). A window in a fullscreen space
         // that is not the space being shown is absent from that list, so fall
         // back to every window before giving up.
-        windowNumber(options: [.optionOnScreenOnly]) ?? windowNumber(options: [.optionAll])
+        return windowNumber(options: [.optionOnScreenOnly]) ?? windowNumber(options: [.optionAll])
     }
 
     private func windowNumber(options: CGWindowListOption) -> CGWindowID? {
@@ -291,6 +326,7 @@ final class WindowTracker {
             DispatchQueue.main.async {
                 switch note {
                 case kAXTitleChangedNotification: me.onFolderChange?()
+                case kAXMainWindowChangedNotification: me.onMainWindowChange?()
                 case kAXUIElementDestroyedNotification: me.onWindowClosed?()
                 case kAXWindowMiniaturizedNotification,
                      kAXWindowDeminiaturizedNotification: me.onVisibilityChange?()
@@ -302,20 +338,23 @@ final class WindowTracker {
         var obs: AXObserver?
         guard AXObserverCreate(pid, callback, &obs) == .success, let obs else { return }
         let refcon = Unmanaged.passUnretained(self).toOpaque()
-        for note in Self.notes {
-            AXObserverAddNotification(obs, window, note as CFString, refcon)
+        observing = Self.notes.map { (window, $0) }
+            + [(AXUIElementCreateApplication(pid), kAXMainWindowChangedNotification)]
+        for (element, note) in observing {
+            AXObserverAddNotification(obs, element, note as CFString, refcon)
         }
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
         observer = obs
     }
 
     func stopObserving() {
-        if let obs = observer, let w = window {
-            for note in Self.notes {
-                AXObserverRemoveNotification(obs, w, note as CFString)
+        if let obs = observer {
+            for (element, note) in observing {
+                AXObserverRemoveNotification(obs, element, note as CFString)
             }
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
         }
         observer = nil
+        observing = []
     }
 }

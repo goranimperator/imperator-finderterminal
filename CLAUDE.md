@@ -57,7 +57,7 @@ before a program in the terminal may use Apple events; the app has that one.
 
 Background menu-bar app (`LSUIElement`), AppKit with SwiftUI for the menu bar panel, Settings
 and About.
-One terminal per Finder window, keyed by `CGWindowID`.
+One terminal per Finder window, found by its `CGWindowID`.
 
 | File | Role |
 |------|------|
@@ -125,6 +125,15 @@ Key constraints learned the hard way, do not undo them:
   terminal, on the same `WindowTracker` that is then docked to. Two terminals on one window both
   take their room from it. A window we open ourselves is found by its number and not as "the front
   one": Finder's `id` of a window IS its `CGWindowID` (measured).
+- Finder makes a window of every tab, all with the same frame, and only the chosen one is on screen
+  and in `AXWindows`. A terminal belongs to the window the tabs share: `followTab` moves it to the
+  tab that comes forward, so `DockedTerminal.windowID` changes. That is also why windows are told
+  apart by `_AXUIElementGetWindow` and not by frame. The red button closes only the tab in front
+  (macOS 27.3). Merge All Windows is reported by nothing at all.
+- Folder sync is per window. A question about a window that we are just then sending somewhere is
+  answered with nil, since the answer is old. The shell moves only when Finder's folder has changed
+  since the last question: Finder cannot show every folder a shell can be in, and each time the
+  terminal got the keyboard it would have been thrown out of such a folder.
 - The event tap and the mouse monitors run only while a terminal is open (`AppDelegate.watchInput`).
   macOS reports a tap that we switched off ourselves as `tapDisabledByUserInput` too, so `CloseGuard`
   switches it back on only while there is something to guard.

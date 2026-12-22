@@ -1,8 +1,9 @@
 import AppKit
 
-/// Talks to Finder over Apple events: read the frontmost window's folder, and
-/// navigate the frontmost window to a path. Requires Automation permission
-/// (granted on first use; NSAppleEventsUsageDescription must be in Info.plist).
+/// Talks to Finder over Apple events: which folder a window shows, and sending a
+/// window to a folder. A window is addressed by its number: Finder's `id` for it is
+/// its `CGWindowID`. Requires Automation permission (granted on first use;
+/// NSAppleEventsUsageDescription must be in Info.plist).
 ///
 /// Every Apple event runs on one private serial queue, never on the main
 /// thread. A round trip to Finder costs 15-35 ms even for the smallest
@@ -20,28 +21,22 @@ enum FinderBridge {
     nonisolated fileprivate static let queue = DispatchSerialQueue(
         label: "com.goranimperator.ImperatorFinderTerminal.finder-bridge", qos: .userInitiated)
 
-    /// Compiled once, on `queue`; this script runs on every open and every folder change.
-    @FinderQueue private static var folderScript: NSAppleScript?
-
-    /// POSIX path of the folder shown in the frontmost Finder window, or nil.
-    /// `completion` is called on the main thread.
-    static func frontmostFolder(_ completion: @escaping @MainActor (String?) -> Void) {
+    /// POSIX path of the folder that `window` shows, or the frontmost window when that is nil.
+    /// `completion` is called on the main thread. It gets nil when the window shows no folder,
+    /// and when we are sending the window to another one: the answer is old by then.
+    static func folder(of window: CGWindowID?, _ completion: @escaping @MainActor (String?) -> Void) {
+        let src = """
+        tell application "Finder"
+            try
+                return POSIX path of (target of \(window.map { "Finder window id \($0)" } ?? "front Finder window") as alias)
+            end try
+        end tell
+        """
         Task { @FinderQueue in
-            let script = folderScript ?? NSAppleScript(source: """
-            tell application "Finder"
-                if (count of Finder windows) is 0 then return ""
-                try
-                    return POSIX path of (target of front Finder window as alias)
-                on error
-                    return ""
-                end try
-            end tell
-            """)
-            folderScript = script
-            var err: NSDictionary?
-            let out = script?.executeAndReturnError(&err).stringValue
-            let path = (out?.isEmpty == false) ? out : nil
-            DispatchQueue.main.async { completion(path) }
+            let path = run(src)
+            DispatchQueue.main.async {
+                completion(window.flatMap { pending[$0] } == nil ? path : nil)
+            }
         }
     }
 
@@ -82,38 +77,33 @@ enum FinderBridge {
     // MARK: Navigation, coalesced
 
     // Main thread only. A shell can `cd` many times in a burst (a script, a held
-    // key, `cd -` in a loop); only the last folder matters, and each Apple event
-    // takes tens of milliseconds, so while one is in flight newer paths replace
-    // each other instead of queueing up behind it.
-    private static var pendingPath: String?
+    // key, `cd -` in a loop); only the last folder of each window matters, and each
+    // Apple event takes tens of milliseconds, so while one is in flight newer paths
+    // replace each other instead of queueing up behind it. A path stays here until
+    // its window is there.
+    private static var pending: [CGWindowID: String] = [:]
     private static var navigating = false
 
-    /// Point the frontmost Finder window at `path` (opens a new window if none).
-    /// Returns at once; the Apple event runs on `queue`.
-    static func navigate(to path: String) {
-        pendingPath = path
-        guard !navigating else { return }
-        drainNavigation()
+    /// Point `window` at `path`. Returns at once; the Apple event runs on `queue`.
+    static func navigate(_ window: CGWindowID, to path: String) {
+        pending[window] = path
+        if !navigating { drainNavigation() }
     }
 
     private static func drainNavigation() {
-        guard let path = pendingPath else { navigating = false; return }
-        pendingPath = nil
+        guard let (window, path) = pending.first else { navigating = false; return }
         navigating = true
-        let p = PathUtil.appleScriptQuote(path)
         let src = """
         tell application "Finder"
-            set p to POSIX file "\(p)" as alias
-            if (count of Finder windows) is 0 then
-                make new Finder window to p
-            else
-                set target of front Finder window to p
-            end if
+            set target of Finder window id \(window) to (POSIX file "\(PathUtil.appleScriptQuote(path))" as alias)
         end tell
         """
         Task { @FinderQueue in
             _ = run(src)
-            DispatchQueue.main.async { drainNavigation() }
+            DispatchQueue.main.async {
+                if pending[window] == path { pending[window] = nil }
+                drainNavigation()
+            }
         }
     }
 

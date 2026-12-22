@@ -16,8 +16,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindow: NSWindow?
     private var lastSettingsFingerprint = ""
 
-    /// One terminal per Finder window, keyed by CGWindowID.
-    private var terminals: [CGWindowID: DockedTerminal] = [:] {
+    /// At most one terminal per Finder window.
+    private var terminals: [DockedTerminal] = [] {
         didSet { if terminals.isEmpty != oldValue.isEmpty { watchInput(!terminals.isEmpty) } }
     }
     /// Pre-spawned shell so the next open shows a ready prompt instantly.
@@ -132,7 +132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // A click on the red button of a guarded window: swallow it so the
             // window stays put, and ask instead.
             guard let self,
-                  let t = self.terminals.values.first(where: { $0.ownsCloseButton(at: point) })
+                  let t = self.terminals.first(where: { $0.ownsCloseButton(at: point) })
             else { return false }
             DispatchQueue.main.async { t.confirmClose() }
             return true
@@ -142,11 +142,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // A click carries a location to hit-test; Cmd-M applies to whichever
             // Finder window is focused.
             if point != nil {
-                for t in self.terminals.values {
+                for t in self.terminals {
                     if t.minimizeStarting(at: point) { break }
                 }
             } else if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder",
-                      let id = self.frontmostFinderWindowID(), let t = self.terminals[id] {
+                      let t = self.terminal(on: self.frontmostFinderWindowID()) {
                 _ = t.minimizeStarting(at: nil)
             }
         }
@@ -159,7 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         devRemote = DevRemote(
             onToggle: { [weak self] in self?.toggleTerminal() },
             onSnapshot: { [weak self] path in self?.devSnapshot(to: path) },
-            onExec: { [weak self] cmd in self?.frontTerminalSession()?.view.send(txt: cmd + "\r") },
+            onExec: { [weak self] cmd in (self?.frontTerminal?.session ?? self?.quakeSession)?.view.send(txt: cmd + "\r") },
             onProbe: { [weak self] cmd in self?.devProbe(cmd) }
         )
 #endif
@@ -169,7 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Quitting ends every shell, so ask first when something still runs in one.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        let sessions = terminals.values.map(\.session) + [quakeSession].compactMap { $0 }
+        let sessions = terminals.map(\.session) + [quakeSession].compactMap { $0 }
         let programs = sessions.flatMap { $0.runningProcessNames() }
         guard !programs.isEmpty else { return .terminateNow }
         let alert = NSAlert()
@@ -184,8 +184,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         // Give the windows their space back AND kill every shell we spawned:
         // otherwise quitting leaves orphaned login shells behind for good.
-        terminals.values.forEach { $0.restoreWindow() }
-        terminals.values.forEach { $0.session.terminate() }
+        terminals.forEach { $0.restoreWindow() }
+        terminals.forEach { $0.session.terminate() }
         spareSession?.terminate()
         quakeSession?.terminate()
     }
@@ -200,13 +200,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Mouse-riding drag follow + z-order upkeep, fanned out to every terminal.
         mouseMonitors = [
             NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown], handler: { [weak self] _ in
-                self?.terminals.values.forEach { $0.armDrag() }
+                self?.terminals.forEach { $0.armDrag() }
             }),
             NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged], handler: { [weak self] _ in
-                self?.terminals.values.forEach { $0.predictDragPosition() }
+                self?.terminals.forEach { $0.predictDragPosition() }
             }),
             NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp], handler: { [weak self] _ in
-                self?.terminals.values.forEach { $0.settleDrag() }
+                self?.terminals.forEach { $0.settleDrag() }
             }),
         ].compactMap { $0 }
     }
@@ -233,9 +233,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// window, or none with room for a terminal.
     private func toggleOnFrontWindow() -> Bool {
         let front = WindowTracker()
-        guard front.attachToFrontWindow() != nil, let id = front.windowID else { return false }
-        if let t = terminals[id] { t.requestClose(); return true }
+        guard front.attachToFrontWindow() != nil else { return false }
+        if let t = terminal(on: front.windowID) { t.requestClose(); return true }
         return dock(readySession(), to: front)
+    }
+
+    private func terminal(on window: CGWindowID?) -> DockedTerminal? {
+        terminals.first { $0.windowID == window }
     }
 
     private func frontmostFinderWindowID() -> CGWindowID? {
@@ -248,33 +252,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func cmdWTarget() -> DockedTerminal? {
         switch NSWorkspace.shared.frontmostApplication?.bundleIdentifier {
         case "com.apple.finder":
-            return frontmostFinderWindowID().flatMap { terminals[$0] }
+            // With several tabs this closes one of them, which Finder does best itself.
+            guard let t = terminal(on: frontmostFinderWindowID()), !t.hasTabs else { return nil }
+            return t
         case Bundle.main.bundleIdentifier:
             guard let panel = NSApp.keyWindow as? TerminalPanel else { return nil }
-            return terminals.values.first { $0.panel === panel }
+            return terminals.first { $0.panel === panel }
         default:
             return nil
         }
     }
 
 #if DEBUG
-    /// The session `DevRemote`'s exec types into. Debug builds only, like it.
-    private func frontTerminalSession() -> TerminalSession? {
-        if let id = frontmostFinderWindowID(), let t = terminals[id] { return t.session }
-        return terminals.values.first?.session ?? quakeSession
+    /// The terminal `DevRemote`'s commands are for. Debug builds only, like it.
+    private var frontTerminal: DockedTerminal? {
+        terminal(on: frontmostFinderWindowID()) ?? terminals.first
     }
 #endif
 
     /// Dock `session` to the window `tracker` is attached to. False when that window has a
     /// terminal already, or no room for one.
     private func dock(_ session: TerminalSession, to tracker: WindowTracker) -> Bool {
-        guard let id = tracker.windowID, terminals[id] == nil,
+        guard terminal(on: tracker.windowID) == nil,
               let t = DockedTerminal(session: session, side: AppSettings.position, tracker: tracker)
         else { return false }
-        terminals[id] = t
+        terminals.append(t)
         t.onFinished = { [weak self] finished in
-            self?.terminals.removeValue(forKey: finished.windowID)
+            self?.terminals.removeAll { $0 === finished }
         }
+        t.hasTerminal = { [weak self] in self?.terminal(on: $0) != nil }
         t.onWantsNewWindow = { [weak self] session, folder in
             self?.openWindow(for: session, at: folder)
         }
@@ -347,7 +353,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if firstStart {
             // The shell used to start in the front folder; now it starts at once and
             // moves there when Finder answers, so opening never waits on Finder.
-            FinderBridge.frontmostFolder { [weak session] path in
+            FinderBridge.folder(of: nil) { [weak session] path in
                 if let path { session?.cd(to: path) }
             }
         }
@@ -380,35 +386,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The window that was clicked rises asynchronously; a single re-assert
         // can land before it has, which pins the panel *below* whatever was on
         // top. Repeat across the transition.
-        terminals.values.forEach { $0.redock() }
+        terminals.forEach { $0.redock() }
         for delay in [0.0, 0.1, 0.3] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                self?.terminals.values.forEach { $0.reassertOrder() }
+                self?.terminals.forEach { $0.reassertOrder() }
             }
         }
     }
 
     @objc private func appBecameActive() {
         guard let panel = NSApp.keyWindow as? TerminalPanel,
-              let t = terminals.values.first(where: { $0.panel === panel }) else { return }
+              let t = terminals.first(where: { $0.panel === panel }) else { return }
         t.raiseWithWindow()
     }
 
     @objc private func spaceChanged() {
-        terminals.values.forEach { $0.spaceChanged() }
+        terminals.forEach { $0.spaceChanged() }
     }
 
     @objc private func appCameOrWent(_ note: Notification) {
         let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
         guard app?.bundleIdentifier == "com.apple.finder" else { return }
         if note.name == NSWorkspace.didTerminateApplicationNotification {
-            terminals.values.forEach { $0.finderQuit() }
+            terminals.forEach { $0.finderQuit() }
             return
         }
         // The windows come back a moment after the notification (up to 50 ms, measured).
         for delay in [0.0, 0.1, 0.3] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                self?.terminals.values.forEach { $0.updatePanelVisibility() }
+                self?.terminals.forEach { $0.updatePanelVisibility() }
             }
         }
     }
@@ -435,7 +441,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let fp = Self.settingsFingerprint()
         guard fp != lastSettingsFingerprint else { return }
         lastSettingsFingerprint = fp
-        terminals.values.forEach { $0.applyTheme() }
+        terminals.forEach { $0.applyTheme() }
         if let quakeSession, let quakePanel {
             quakePanel.applyTheme(quakeSession.applyTheme())
         }
@@ -443,9 +449,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotkey?.register(keyCode: hk.keyCode, modifiers: hk.modifiers)
         // Position applies to every open terminal, not just the next one.
         let side = AppSettings.position
-        terminals.values.forEach { $0.changeSide(to: side) }
+        terminals.forEach { $0.changeSide(to: side) }
         // Mission Control visibility, likewise: live, not next-launch.
-        terminals.values.forEach { $0.panel.refreshCollectionBehavior() }
+        terminals.forEach { $0.panel.refreshCollectionBehavior() }
         quakePanel?.refreshCollectionBehavior()
     }
 
@@ -583,8 +589,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "nofs": devLog("probe: nofs accepted=\(t.setFullScreen(false))")
         case let c where c.hasPrefix("alert "):
             // Answer the sheet as the user would, to verify both outcomes.
-            guard let terminal = frontmostFinderWindowID().flatMap({ terminals[$0] })
-                    ?? terminals.values.first,
+            guard let terminal = frontTerminal,
                   let sheet = terminal.panel.attachedSheet else { devLog("probe: no sheet"); return }
             let terminate = c.hasSuffix("terminate")
             devLog("probe: answering sheet -> \(terminate ? "Terminate" : "Cancel")")
@@ -624,8 +629,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let parts = c.split(separator: " ")
             let delta = CGFloat(Double(parts.count > 1 ? parts[1] : "8") ?? 8)
             let count = Int(parts.count > 2 ? parts[2] : "10") ?? 10
-            guard let terminal = frontmostFinderWindowID().flatMap({ terminals[$0] })
-                    ?? terminals.values.first else { devLog("probe: no terminal"); return }
+            guard let terminal = frontTerminal else { devLog("probe: no terminal"); return }
             for _ in 0..<count { terminal.devOuterDrag(delta) }
             devLog("probe: outer \(count)x\(delta)")
         case let c where c.hasPrefix("drag "):
@@ -633,8 +637,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let parts = c.split(separator: " ")
             let delta = CGFloat(Double(parts.count > 1 ? parts[1] : "8") ?? 8)
             let count = Int(parts.count > 2 ? parts[2] : "10") ?? 10
-            guard let terminal = frontmostFinderWindowID().flatMap({ terminals[$0] })
-                    ?? terminals.values.first else { devLog("probe: no terminal"); return }
+            guard let terminal = frontTerminal else { devLog("probe: no terminal"); return }
             for _ in 0..<count { terminal.devSplitterDrag(delta) }
             devLog("probe: dragged \(count)x\(delta) -> fullScreen=\(t.isFullScreen) "
                    + "frame=\(t.currentFrame().map(NSStringFromRect) ?? "nil")")
@@ -646,7 +649,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Write the frontmost terminal's rendered content + geometry state.
     private func devSnapshot(to path: String) {
-        let t = (frontmostFinderWindowID().flatMap { terminals[$0] }) ?? terminals.values.first
+        let t = frontTerminal
         var meta: [String: Any] = [
             "terminalCount": terminals.count,
             "quakeOpen": quakeOpen,

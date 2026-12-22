@@ -6,7 +6,8 @@ import SwiftUI
 /// Finder window and fans global events (mouse, app activation) out to them.
 @MainActor
 final class DockedTerminal {
-    let windowID: CGWindowID
+    /// The Finder window, and of its tabs the one that is shown.
+    private(set) var windowID: CGWindowID
     let session: TerminalSession
     let panel: TerminalPanel
     private let tracker: WindowTracker
@@ -52,6 +53,8 @@ final class DockedTerminal {
     /// Cancel path of the post-close alert: give this session a new window, on
     /// the folder it was showing.
     var onWantsNewWindow: ((TerminalSession, String?) -> Void)?
+    /// Whether that window has a terminal of its own.
+    var hasTerminal: ((CGWindowID) -> Bool)?
 
     /// Docks to the window `tracker` is attached to. The caller has made sure that it has no
     /// terminal yet: a second one would take its room from the same window. Fails (nil) if no
@@ -75,18 +78,15 @@ final class DockedTerminal {
 
         panel.applyTheme(session.applyTheme())
         // The shell is already running (the spare session) or starts in $HOME;
-        // the folder follows when Finder answers. Asked off the main thread and
-        // once: this used to be a second 30-35 ms Apple event on top of the one
-        // `takeSpareSession` made, both blocking the open.
+        // the folder follows when Finder answers, so the open waits for neither.
         session.startIfNeeded(dir: NSHomeDirectory())
-        FinderBridge.frontmostFolder { [weak session] path in
-            if let path { session?.cd(to: path) }
-        }
+        syncFolder()
 
         wireCallbacks()
         if let frame = tracker.currentFrame() {
             panel.show(at: bodyRect(finder: frame), takeFocus: AppSettings.focusTerminalOnOpen)
             lastBodyRect = bodyRect(finder: frame)
+            lastFinderFrame = frame
         }
         tracker.startObserving()
         reassertOrder()
@@ -129,28 +129,37 @@ final class DockedTerminal {
             // handler re-asserts once the drag ends.
             if NSEvent.pressedMouseButtons & 1 == 0 { self.reassertOrder() }
         }
-        tracker.onFolderChange = { [weak self] in
-            // The title changed: Finder navigated. Ask where to, off the main thread.
-            FinderBridge.frontmostFolder { [weak self] path in
-                if let path { self?.session.cd(to: path) }
-            }
-        }
+        // The title changed: Finder navigated.
+        tracker.onFolderChange = { [weak self] in self?.syncFolder() }
         tracker.onWindowClosed = { [weak self] in
             self?.windowWasClosed()
         }
         tracker.onVisibilityChange = { [weak self] in
             self?.updatePanelVisibility()
         }
-        // Clicking the panel raises only the panel; bring its window along.
+        tracker.onMainWindowChange = { [weak self] in
+            self?.followTab()
+            // The tab takes its place on screen up to 17 ms after this (measured).
+            for delay in [0.1, 0.3] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    self?.updatePanelVisibility()
+                }
+            }
+        }
+        // Clicking the panel raises only the panel; bring its window along. The folder is asked
+        // for here too: Finder reports a new title, and A/src and B/src have the same one.
         NotificationCenter.default.addObserver(
             forName: NSWindow.didBecomeKeyNotification, object: panel, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.raiseWithWindow() }
+            MainActor.assumeIsolated {
+                self?.raiseWithWindow()
+                self?.syncFolder()
+            }
         }
-        // cd in this shell steers Finder's front window (the common case: the
-        // user is typing in the terminal whose window is active).
-        session.onDirChangeFromShell = { path in
-            FinderBridge.navigate(to: path)
+        // cd in this shell steers its own window.
+        session.onDirChangeFromShell = { [weak self] path in
+            guard let self else { return }
+            FinderBridge.navigate(windowID, to: path)
         }
         session.onExit = { [weak self] in self?.finish() }
         // A resize per mouse event means an AX (or space) write per event, which Finder
@@ -169,6 +178,41 @@ final class DockedTerminal {
             self.wake()
         }
     }
+
+    /// The folder Finder showed when we last asked. The shell can be in another one, since some
+    /// folders cannot be shown in Finder. So the shell moves only when this one changes.
+    private var finderFolder: String?
+
+    /// Take the shell to the folder its window shows.
+    private func syncFolder() {
+        let window = windowID
+        FinderBridge.folder(of: window) { [weak self] path in
+            guard let self, let path, window == windowID, path != finderFolder else { return }
+            finderFolder = path
+            session.cd(to: path)
+        }
+    }
+
+    /// Finder makes a window of every tab and shows one of them. The terminal belongs to the
+    /// window they share, so it goes along to the tab that came forward. `closed`: the tab it was
+    /// on is gone. False when what is in front is no tab of ours.
+    @discardableResult
+    private func followTab(closed: Bool = false) -> Bool {
+        let front = WindowTracker()
+        guard docked, let f = front.attachToFrontWindow(), let id = front.windowID, id != windowID,
+              f == lastFinderFrame, closed || front.hasTabs, hasTerminal?(id) != true else { return false }
+        devLog("tab \(windowID) -> \(id)")
+        tracker.move(to: front)
+        windowID = id
+        finderFolder = nil
+        syncFolder()
+        redock()
+        return true
+    }
+
+    /// Finder closes only the tab in front when there are several, and the terminal goes on to
+    /// the next one.
+    var hasTabs: Bool { tracker.hasTabs }
 
     /// Resize by what the edges have moved since the last tick. False when neither has.
     private func applyResizeDrag() -> Bool {
@@ -379,12 +423,10 @@ final class DockedTerminal {
 
     /// Slot the panel directly above its Finder window in the global z-order.
     ///
-    /// Uses the window id resolved once in `init`. Re-deriving it here meant two
-    /// AX reads, a pid lookup and a copy of the whole window list on every call,
-    /// about 1.4 ms against 20 microseconds for the order call itself, and this
-    /// runs three times per app switch and on every mouse-up. The id is a `let`
-    /// and stays valid across fullscreen transitions (`attach(windowID:)` re-finds
-    /// the same window by it).
+    /// Uses the window id we already have. This runs three times per app switch and
+    /// on every mouse-up, and the order call itself takes 20 microseconds. The id
+    /// stays valid across fullscreen transitions (`attach(windowID:)` re-finds the
+    /// same window by it).
     func reassertOrder() {
         guard panel.isVisible else { return }
         panel.order(.above, relativeTo: Int(windowID))
@@ -412,6 +454,7 @@ final class DockedTerminal {
     /// The terminal is only on screen when its Finder window is: not minimised, not hidden with
     /// Finder, and on the space we are looking at.
     func updatePanelVisibility() {
+        guard docked else { return }    // the window is gone and we are asking about it
         guard !tracker.isMinimized, !WindowTracker.isFinderHidden,
               WindowTracker.isOnScreen(windowID: windowID) else {
             if panel.isVisible { panel.orderOut(nil) }
@@ -476,6 +519,12 @@ final class DockedTerminal {
         dragBase = nil
         pendingDragAnchor = nil
         reassertOrder()
+        // Finder reports nothing when Merge All Windows puts our window behind another one as a
+        // tab. The tab bar is there 0.1 s after the click (measured).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self, !WindowTracker.isOnScreen(windowID: windowID) else { return }
+            updatePanelVisibility()
+        }
     }
 
     private func startFollowing() {
@@ -678,6 +727,7 @@ final class DockedTerminal {
     /// a fullscreen transition just swapped its AX element while the window
     /// itself lives on.
     private func windowWasClosed() {
+        if followTab(closed: true) { return }
         if WindowTracker.exists(windowID: windowID), tracker.attach(windowID: windowID) != nil {
             devLog("stale destroy notification -> re-attached to \(windowID)")
             tracker.startObserving()
@@ -725,8 +775,6 @@ final class DockedTerminal {
     /// The shell lives on in a new window, on the folder it was showing.
     private func moveToNewWindow() {
         let folder = session.currentDir
-        session.onDirChangeFromShell = nil      // no window of ours is left for it to steer
-        session.onExit = nil
         finish(endingShell: false)
         onWantsNewWindow?(session, folder)
     }
@@ -735,6 +783,7 @@ final class DockedTerminal {
     /// button): ask first: always, or only while a process runs, per the ALERTS
     /// setting. Cancel leaves the window exactly as it was.
     func confirmClose() {
+        guard !hasTabs else { tracker.pressCloseButton(); return }
         guard AppSettings.alertAlways || isBusy else { finish(closingWindow: true); return }
         presentTerminateAlert { [weak self] response in
             // Cancel: the window stays open.
