@@ -155,6 +155,11 @@ Key constraints learned the hard way, do not undo them:
   `WindowTracker.exists` before tearing a terminal down. When a tab is closed, the notification is
   true but the window goes on with another tab, and once in 41 closings that tab was not found at
   the first try. So `windowWasClosed` looks again for 0.3 s before anything ends.
+- A fullscreen transition reports its size only once, and in 1 of 24 the terminal missed that and
+  stayed below the screen. So `followFullScreen` is asked again when the active space changes. That
+  comes about 0.5 s later, and then the frame and the space are in place, in and out (measured). A
+  window on its way is on no space at all: a panel that `spaceChanged` hides is looked at again for
+  1.6 s. In and out again within 0.7 to 0.9 s left it hidden for good.
 - `killall`, and with it `make install`, sends SIGTERM, and AppKit runs no `applicationWillTerminate`
   for it. `AppDelegate.endOnSignal` does the same work then. Its handler is an empty function and
   must not become `SIG_IGN`: an ignored signal is ignored by every shell and program started from
