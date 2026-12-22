@@ -48,6 +48,11 @@ requirement pins that certificate rather than the binary hash, so the Accessibil
 Input Monitoring grants survive an update. Ad-hoc signing would reset all three on every version.
 The app is not notarized, so Gatekeeper blocks the first launch on any machine either way.
 
+Release builds have the hardened runtime (`--options runtime`, in `build.sh` and in `make dist`).
+Without it any program could start the app with its own library inside and use those three grants.
+Debug builds go without it, so a debugger can attach. The runtime also asks for an entitlement
+before a program in the terminal may use Apple events; the app has that one.
+
 ## Architecture
 
 Background menu-bar app (`LSUIElement`), AppKit with SwiftUI for the menu bar panel, Settings

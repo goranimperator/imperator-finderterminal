@@ -66,7 +66,7 @@ dist: check-version release-build
 	# reports the version it will ship as, without dirtying the working tree.
 	/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(VERSION)" "$(BUNDLE)/Contents/Info.plist"
 	/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(BUILD_NUMBER)" "$(BUNDLE)/Contents/Info.plist"
-	codesign --force --sign "$${CODESIGN_IDENTITY:-Imperator Dev}" \
+	codesign --force --options runtime --sign "$${CODESIGN_IDENTITY:-Imperator Dev}" \
 		--entitlements Resources/FinderTerminal.entitlements "$(BUNDLE)"
 	ditto -c -k --sequesterRsrc --keepParent "$(BUNDLE)" "$(ZIP)"
 	@echo "Packaged: $(ZIP)"

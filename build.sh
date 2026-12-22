@@ -54,7 +54,13 @@ cp "$BIN" "$APP/Contents/MacOS/FinderTerminal"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
-codesign --force --sign "$IDENTITY" \
+# The hardened runtime keeps other programs from loading their code into the app, which would
+# then hold its Accessibility, Automation and Input Monitoring grants. A debug build goes
+# without it, so that a debugger can attach.
+RUNTIME=""
+if [ "$CONF" = release ]; then RUNTIME="--options runtime"; fi
+
+codesign --force $RUNTIME --sign "$IDENTITY" \
     --entitlements "$ROOT/Resources/FinderTerminal.entitlements" \
     "$APP"
 

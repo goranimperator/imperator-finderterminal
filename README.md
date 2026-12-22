@@ -153,7 +153,8 @@ make clean
 
 `make test` runs the unit tests for the parts that need no window and no Finder. `make` and `make install` both call `./build.sh`, which compiles with SwiftPM, assembles the bundle
 and codesigns it with the local `Imperator Dev` identity so macOS keeps the permission grants across
-rebuilds. Override with `CODESIGN_IDENTITY=... ./build.sh`.
+rebuilds. Override with `CODESIGN_IDENTITY=... ./build.sh`. A release build also has the hardened
+runtime: no other program can load its code into the app and use the app's permissions.
 
 The build stamps the binary `sdk 26.0` while leaving the minimum at macOS 14. AppKit chooses which
 generation of every control to draw from that stamp, and SwiftPM otherwise writes the deployment
