@@ -12,7 +12,7 @@ About is easier to read.
 # strip puts one space between the lead and the rest, and none when NOTES is empty.
 RELEASE_NOTES = $(strip $(NOTES) A keyboard-triggered terminal that docks beside the frontmost real Finder window. Requires macOS 14 or later, Apple silicon; built and tested on macOS 26 and 27 only. Accessibility, Automation and Input Monitoring have to be granted in System Settings. Self-signed and not notarized, so Gatekeeper blocks the first launch, offering only Move to Trash and Done: click Done, then run \`xattr -dr com.apple.quarantine \"/Applications/$(APP_NAME).app\"\`. A downloaded update meets the same prompt, so run it again after updating.)
 
-.PHONY: all release-build install clean dist readme-screenshot
+.PHONY: all release-build test install clean dist readme-screenshot
 
 # Everything routes through build.sh -- it is the single build recipe.
 all:
@@ -20,6 +20,9 @@ all:
 
 release-build:
 	./build.sh release
+
+test:
+	swift test
 
 install: release-build
 	@killall FinderTerminal 2>/dev/null || true

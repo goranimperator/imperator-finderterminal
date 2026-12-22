@@ -31,6 +31,10 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     /// prompt, and only the last one counts.
     private var pendingDir: String?
 
+    /// This Mac's name when the shell started. The shell goes on using it in its folder reports,
+    /// also after the Mac has moved to another network and got another name.
+    private var hostName = ""
+
     /// Fires when the program in the foreground ends. A shell that does not report its folder
     /// never announces a prompt, so this is the sign to look again.
     private var foregroundEnd: DispatchSourceProcess?
@@ -77,6 +81,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         guard !started else { return }
         started = true
         currentDir = PathUtil.normalize(dir)
+        hostName = PathUtil.hostName
 
         let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
         var env = ProcessInfo.processInfo.environment
@@ -96,7 +101,15 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     func cd(to rawPath: String) {
         guard started, let path = PathUtil.normalize(rawPath) else { return }
         pendingDir = path
-        sendPendingDir()
+        guard let current = currentDir, current != path else { sendPendingDir(); return }
+        Task { [weak self] in
+            // Finder names the folder itself where the shell came through a link to it. That is
+            // no move, and a `cd` would cost the user the line they had started on.
+            let same = await PathUtil.isSameFolder(path, current)
+            guard let self, pendingDir == path else { return }
+            if same, currentDir == current { pendingDir = nil }
+            sendPendingDir()
+        }
     }
 
     private func sendPendingDir() {
@@ -187,7 +200,9 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     // MARK: LocalProcessTerminalViewDelegate
 
     func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {
-        guard let dir = directory, let path = PathUtil.normalize(dir) else { return }
+        guard let directory,
+              let path = PathUtil.folder(inReport: directory, from: [hostName, PathUtil.hostName])
+        else { return }
         if let awaiting, Date().timeIntervalSince(awaiting.sentAt) < 2 {
             // Still catching up with our own cd: this prompt is stale.
             if path == awaiting.dir { self.awaiting = nil }
@@ -202,9 +217,14 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
             sendPendingDir()
             return
         }
-        guard path != currentDir else { return }
+        guard let before = currentDir, path != before else { return }
         currentDir = path
-        onDirChangeFromShell?(path)
+        Task { [weak self] in
+            // Finder already shows it, under its other name.
+            if await PathUtil.isSameFolder(path, before) { return }
+            guard let self, currentDir == path else { return }
+            onDirChangeFromShell?(path)
+        }
     }
 
     func sizeChanged(source: LocalProcessTerminalView, newCols: Int, newRows: Int) {}

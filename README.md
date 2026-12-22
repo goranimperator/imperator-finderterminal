@@ -142,10 +142,14 @@ make
 ```
 
 ```bash
+make test
+```
+
+```bash
 make clean
 ```
 
-`make` and `make install` both call `./build.sh`, which compiles with SwiftPM, assembles the bundle
+`make test` runs the unit tests for the parts that need no window and no Finder. `make` and `make install` both call `./build.sh`, which compiles with SwiftPM, assembles the bundle
 and codesigns it with the local `Imperator Dev` identity so macOS keeps the permission grants across
 rebuilds. Override with `CODESIGN_IDENTITY=... ./build.sh`.
 
@@ -217,7 +221,7 @@ needs Screen Recording permission.
 | `Sources/FinderTerminal/FinderBridge.swift` | Apple events to and from Finder |
 | `Sources/FinderTerminal/TerminalTheme.swift` | Terminal.app profile decoding and presets |
 | `Sources/FinderTerminal/Hotkey.swift` | Carbon global hotkey registration |
-| `Sources/FinderTerminal/PathUtil.swift` | Path quoting and normalisation |
+| `Sources/FinderTerminal/PathUtil.swift` | Folder paths: one form to compare, a shell's folder report, quoting |
 | `Sources/FinderTerminal/MenuBarPanel.swift` | The menu bar panel itself: surface, corner, placement, dismissal |
 | `Sources/FinderTerminal/StatusItemIcon.swift` | The app's glyph, drawn in code, for the menu bar item and the panel header |
 | `Sources/FinderTerminal/PopoverView.swift`, `SettingsView.swift` | Menu bar panel content, Settings window, About |
@@ -226,6 +230,7 @@ needs Screen Recording permission.
 | `Sources/FinderTerminal/URL+FileSystemPath.swift` | `URL.fileSystemPath`: a path as the old `path` property gave it, decoded and with no trailing slash |
 | `Sources/FinderTerminal/DevRemote.swift` | Headless control for verification, debug builds only |
 | `Sources/FinderTerminal/main.swift` | Entry point |
+| `Tests/FinderTerminalTests/` | Unit tests: paths, themes, colors, version numbers |
 
 ## Known limits
 

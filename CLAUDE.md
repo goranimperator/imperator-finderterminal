@@ -7,6 +7,7 @@ Guidance for Claude Code (claude.ai/code) when working in this repository.
 ```bash
 make install                  # Release build, kill old process, install to /Applications, launch
 make                          # Debug build into build/
+make test                     # Unit tests (swift test)
 make clean                    # Remove build/ and .build/
 make dist VERSION=x.y.z       # Build + zip to dist/ -- no git or remote writes
 make release VERSION=x.y.z    # Bump Info.plist, commit, tag, push, publish GitHub release
@@ -85,6 +86,11 @@ Key constraints learned the hard way, do not undo them:
   file and deleted the line under the cursor. A folder change that comes at another time waits in
   `pendingDir`. A path with a control character is never typed: Ctrl-U in a folder's name let the
   rest of the name run as a command.
+- A folder report (OSC 7) counts only when its host is this Mac (`PathUtil.folder`): over ssh the
+  far shell reports its own folders, and Finder went to whatever had that path here. The host is
+  compared with the name the Mac had when the shell started as well as the one it has now, since
+  the shell keeps the first one. Two different paths can be one folder (a link, another letter
+  case), so a difference is checked with `isSameFolder`, off the main thread, before anything moves.
 - `onDisappear` does not come when a panel or window closes, since the view stays inside it. What
   has to end with the window listens for `NSWindow.willCloseNotification`.
 - The app target builds in Swift 6 language mode with the Xcode 27 template settings in
