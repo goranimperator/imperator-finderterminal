@@ -20,6 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var terminals: [CGWindowID: DockedTerminal] = [:]
     /// Pre-spawned shell so the next open shows a ready prompt instantly.
     private var spareSession: TerminalSession?
+    /// A terminal is on its way to a window. Another press of the hotkey would send a second one.
+    private var opening = false
 
     /// Quake fallback (no Accessibility): a single free-floating terminal.
     private var quakeSession: TerminalSession?
@@ -97,6 +99,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self, selector: #selector(spaceChanged),
             name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
 
+        // Cmd-H in Finder takes its windows away, and Accessibility says nothing about it.
+        for name in [NSWorkspace.didHideApplicationNotification, NSWorkspace.didUnhideApplicationNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(
+                self, selector: #selector(appHiddenOrShown(_:)), name: name, object: nil)
+        }
+
         // Coming forward must lift the Finder window with us, not just the panel.
         NotificationCenter.default.addObserver(
             self, selector: #selector(appBecameActive),
@@ -170,10 +178,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refillSpare()
     }
 
+    /// Quitting ends every shell, so ask first when something still runs in one.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let sessions = terminals.values.map(\.session) + [quakeSession].compactMap { $0 }
+        let programs = sessions.flatMap { $0.runningProcessNames() }
+        guard !programs.isEmpty else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "Quit Imperator FinderTerminal?"
+        alert.informativeText = TerminalSession.warning(about: programs)
+        alert.addButton(withTitle: "Quit")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         // Give the windows their space back AND kill every shell we spawned:
         // otherwise quitting leaves orphaned login shells behind for good.
-        terminals.values.forEach { $0.restoreOnQuit() }
+        terminals.values.forEach { $0.restoreWindow() }
         terminals.values.forEach { $0.session.terminate() }
         spareSession?.terminate()
         quakeSession?.terminate()
@@ -183,17 +205,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func toggleTerminal() {
         guard WindowTracker.isTrusted else { toggleQuake(); return }
-        if let id = frontmostFinderWindowID(), let t = terminals[id] {
-            t.requestClose()
-            return
+        guard !opening else { return }
+        retireQuake()
+        if toggleOnFrontWindow() { return }
+        // AX can be transiently slow: ask once more before opening a new window.
+        opening = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            guard let self else { return }
+            opening = false
+            if toggleOnFrontWindow() { return }
+            devLog("no window to dock to -> opening new window")
+            openWindow(for: readySession())
         }
-        openOnFrontmostWindow(allowNewWindow: true)
+    }
+
+    /// Close the front Finder window's terminal, or open one there. False when there is no
+    /// window, or none with room for a terminal.
+    private func toggleOnFrontWindow() -> Bool {
+        let front = WindowTracker()
+        guard front.attachToFrontWindow() != nil, let id = front.windowID else { return false }
+        if let t = terminals[id] { t.requestClose(); return true }
+        return dock(readySession(), to: front)
     }
 
     private func frontmostFinderWindowID() -> CGWindowID? {
-        let probe = WindowTracker()
-        guard probe.attachToFrontWindow() != nil else { return nil }
-        return probe.windowNumber()
+        let front = WindowTracker()
+        front.attachToFrontWindow()
+        return front.windowID
     }
 
     /// The terminal a Cmd-W press is aimed at, if any.
@@ -217,56 +255,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 #endif
 
-    private func openOnFrontmostWindow(allowNewWindow: Bool) {
-        let session = takeSpareSession()
-        if let t = DockedTerminal(session: session, side: AppSettings.position) {
-            adopt(t)
-            return
-        }
-        // AX can be transiently slow: retry once before opening a new window.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-            guard let self else { return }
-            if let t = DockedTerminal(session: session, side: AppSettings.position) {
-                self.adopt(t)
-                return
-            }
-            guard allowNewWindow else { session.terminate(); return }
-            devLog("both dock attempts failed -> opening new window")
-            FinderBridge.openNewWindow()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-                guard let self else { return }
-                if let t = DockedTerminal(session: session, side: AppSettings.position) {
-                    self.adopt(t)
-                } else {
-                    session.terminate()
-                }
-            }
-        }
-    }
-
-    private func adopt(_ t: DockedTerminal) {
-        terminals[t.windowID] = t
+    /// Dock `session` to the window `tracker` is attached to. False when that window has a
+    /// terminal already, or no room for one.
+    private func dock(_ session: TerminalSession, to tracker: WindowTracker) -> Bool {
+        guard let id = tracker.windowID, terminals[id] == nil,
+              let t = DockedTerminal(session: session, side: AppSettings.position, tracker: tracker)
+        else { return false }
+        terminals[id] = t
         t.onFinished = { [weak self] finished in
             self?.terminals.removeValue(forKey: finished.windowID)
         }
         t.onWantsNewWindow = { [weak self] session, folder in
-            // Cancel path of the post-close alert: dock the surviving session to
-            // a fresh Finder window, on the folder it was showing.
-            FinderBridge.openNewWindow(at: folder)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                if let nt = DockedTerminal(session: session, side: AppSettings.position) {
-                    self?.adopt(nt)
-                } else {
-                    session.terminate()
-                }
-            }
+            self?.openWindow(for: session, at: folder)
         }
+        closeGuard?.start()
+        if session === spareSession { spareSession = nil }
         refillSpare()
+        return true
     }
 
-    private func takeSpareSession() -> TerminalSession {
+    /// Give `session` a Finder window of its own, on `folder` or the home folder.
+    private func openWindow(for session: TerminalSession, at folder: String? = nil) {
+        opening = true
+        FinderBridge.openNewWindow(at: folder) { [weak self] id in
+            self?.dock(session, toNewWindow: id)
+        }
+    }
+
+    /// Finder has made the window by now, but from a fullscreen space macOS first slides over to
+    /// it. That takes about a second, and the terminal would come up on the space we are leaving.
+    private func dock(_ session: TerminalSession, toNewWindow id: CGWindowID?, triesLeft: Int = 40) {
+        let new = WindowTracker()
+        if let id, triesLeft > 0, !WindowTracker.isOnScreen(windowID: id) || new.attach(windowID: id) == nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                self?.dock(session, toNewWindow: id, triesLeft: triesLeft - 1)
+            }
+            return
+        }
+        opening = false
+        // No window for it. The spare shell waits for the next press, any other one ends here.
+        if !dock(session, to: new), session !== spareSession { session.terminate() }
+    }
+
+    /// The shell for the next terminal. It stays the spare one until it is docked.
+    private func readySession() -> TerminalSession {
         let s = spareSession ?? TerminalSession()
-        spareSession = nil
+        spareSession = s
         // No Apple event here: the folder is resolved off the main thread by
         // `DockedTerminal`, which `cd`s into it once the answer arrives. Asking
         // Finder from this spot cost a 30-35 ms main-thread block, and the dock
@@ -304,11 +338,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if let path { session?.cd(to: path) }
             }
         }
+        session.onExit = { [weak self] in
+            self?.quakePanel?.hide()
+            self?.quakeOpen = false
+        }
         let panel = quakePanel ?? TerminalPanel(terminal: session.view)
         quakePanel = panel
         panel.applyTheme(session.applyTheme())
         panel.show(at: TerminalPanel.quakeFrame())
         quakeOpen = true
+    }
+
+    /// Accessibility was granted after this panel had been used. Its shell becomes the next one
+    /// to be docked, so nothing that runs in it is lost.
+    private func retireQuake() {
+        guard let session = quakeSession else { return }
+        quakePanel?.orderOut(nil)
+        quakePanel = nil
+        quakeSession = nil
+        quakeOpen = false
+        spareSession?.terminate()
+        spareSession = session
     }
 
     // MARK: Global event fan-out
@@ -333,6 +383,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func spaceChanged() {
         terminals.values.forEach { $0.spaceChanged() }
+    }
+
+    @objc private func appHiddenOrShown(_ note: Notification) {
+        let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        guard app?.bundleIdentifier == "com.apple.finder" else { return }
+        // The windows come back a moment after the notification (up to 50 ms, measured).
+        for delay in [0.0, 0.1, 0.3] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                self?.terminals.values.forEach { $0.updatePanelVisibility() }
+            }
+        }
     }
 
     private func promptAccessibility() {
@@ -562,7 +623,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                    + "frame=\(t.currentFrame().map(NSStringFromRect) ?? "nil")")
         default:
             devLog("probe: fullScreen=\(t.isFullScreen) frame=\(t.currentFrame().map(NSStringFromRect) ?? "nil") "
-                   + "winNum=\(t.windowNumber().map(String.init) ?? "nil") terminals=\(terminals.count)")
+                   + "winNum=\(t.windowID.map(String.init) ?? "nil") terminals=\(terminals.count)")
         }
     }
 

@@ -48,7 +48,9 @@ enum FinderBridge {
     /// Open a fresh Finder window, sized generously (Finder's default window is
     /// too small to shrink for docking) and bring Finder forward. `folder` keeps
     /// a replacement window on the directory the user was in; nil = home.
-    static func openNewWindow(at folder: String? = nil) {
+    /// `completion` gets the window's number on the main thread, or nil when Finder made none.
+    static func openNewWindow(at folder: String? = nil,
+                              _ completion: @escaping @MainActor (CGWindowID?) -> Void) {
         let screen = NSScreen.main?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
         let fullHeight = NSScreen.main?.frame.height ?? screen.maxY
         let w = (screen.width * 0.5).rounded()
@@ -68,9 +70,13 @@ enum FinderBridge {
                 set w to make new Finder window to (path to home folder)
             end try
             set bounds of w to {\(Int(x)), \(Int(top)), \(Int(x + w)), \(Int(top + h))}
+            return (id of w) as text
         end tell
         """
-        Task { @FinderQueue in _ = run(src) }
+        Task { @FinderQueue in
+            let id = run(src).flatMap { CGWindowID($0) }
+            DispatchQueue.main.async { completion(id) }
+        }
     }
 
     // MARK: Navigation, coalesced

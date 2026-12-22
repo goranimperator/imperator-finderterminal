@@ -21,6 +21,10 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     /// Called when the user `cd`s inside the shell. Receives a normalized path.
     var onDirChangeFromShell: ((String) -> Void)?
 
+    /// Called when the shell ends by itself, after `exit` for one. Not after `terminate()`.
+    var onExit: (() -> Void)?
+    private var startedAt = Date.distantPast
+
     /// A `cd` we sent that the shell has not echoed back yet. The pre-spawned
     /// shell's first prompt still reports its spawn directory, and propagating
     /// that would drag Finder to the wrong folder for a moment. Bounded in time
@@ -80,6 +84,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     func startIfNeeded(dir: String) {
         guard !started else { return }
         started = true
+        startedAt = Date()
         currentDir = PathUtil.normalize(dir)
         hostName = PathUtil.hostName
 
@@ -179,6 +184,13 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         }
     }
 
+    /// What an alert says about the programs that closing or quitting would end.
+    static func warning(about programs: [String]) -> String {
+        let names = Set(programs).sorted()
+        return "This ends the running \(names.count == 1 ? "program" : "programs"): "
+            + names.joined(separator: ", ") + "."
+    }
+
     /// Kill the shell and everything under it, like closing a real terminal
     /// window: SIGHUP to the shell's process group.
     func terminate() {
@@ -231,7 +243,10 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     func setTerminalTitle(source: LocalProcessTerminalView, title: String) {}
 
     func processTerminated(source: TerminalView, exitCode: Int32?) {
-        // Shell exited (user typed `exit`). Allow a fresh spawn on next open.
-        reset()
+        let endedByItself = started
+        reset()     // allows a fresh spawn on next open
+        // A shell that ends as soon as it starts has a fault to report, in .zshrc for one. What
+        // it wrote has to stay on screen to be read.
+        if endedByItself, Date().timeIntervalSince(startedAt) > 2 { onExit?() }
     }
 }

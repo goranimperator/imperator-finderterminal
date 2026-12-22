@@ -64,7 +64,7 @@ One terminal per Finder window, keyed by `CGWindowID`.
 | `TerminalSession.swift` | SwiftTerm view, shell process, OSC 7 folder sync |
 | `ClipboardGuard.swift` | Stands in as SwiftTerm's `terminalDelegate`; refuses clipboard reads (OSC 52) |
 | `SpaceReservation.swift` | Private SkyLight calls, the only way to free room in a fullscreen space |
-| `CloseGuard.swift` | CGEventTap for ⌘W, the close button and minimize starts |
+| `CloseGuard.swift` | CGEventTap for ⌘W, the close button and minimize starts, made when the first terminal opens |
 | `FinderBridge.swift` | Apple events to and from Finder |
 | `TerminalTheme.swift` | Terminal.app profile decoding and the bundled presets |
 | `MenuBarPanel.swift` | The menu bar panel itself: surface, corner, placement, dismissal |
@@ -113,6 +113,13 @@ Key constraints learned the hard way, do not undo them:
 - Accessibility position/size writes are dropped inside a native fullscreen space. Room is made with
   `SLSSpaceSetEdgeReservation`, and the inset must be **whole points**: a fractional value collapses
   the space.
+- Every end of a terminal goes through `DockedTerminal.finish`, and the window gets its size back
+  there BEFORE it closes. Finder stores the size a window had when it closed and opens the folder in
+  that size the next time (measured: closed at 320 points, opened again at 320).
+- A dock goes through `AppDelegate.dock(_:to:)`, the one place that checks that the window has no
+  terminal, on the same `WindowTracker` that is then docked to. Two terminals on one window both
+  take their room from it. A window we open ourselves is found by its number and not as "the front
+  one": Finder's `id` of a window IS its `CGWindowID` (measured).
 - Fullscreen transitions emit a false "window destroyed" notification. Verify with
   `WindowTracker.exists` before tearing a terminal down.
 - The panel follows from a `CADisplayLink` that pauses when idle. Drags are coalesced to one apply

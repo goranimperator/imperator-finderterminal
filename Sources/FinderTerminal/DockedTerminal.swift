@@ -9,7 +9,7 @@ final class DockedTerminal {
     let windowID: CGWindowID
     let session: TerminalSession
     let panel: TerminalPanel
-    private let tracker = WindowTracker()
+    private let tracker: WindowTracker
 
     /// How much extent this terminal took from the Finder window, to be handed
     /// back on close. Signed: the splitter can hand back more than we borrowed.
@@ -46,36 +46,29 @@ final class DockedTerminal {
     /// AX resize, so room is freed by insetting the space's layout instead:
     /// the window stays in its real fullscreen space, just smaller.
     private var reservedSpace: UInt64?
-    /// Set while the Cmd-W flow already handled termination: suppresses the
-    /// post-close alert when the AX destroyed notification arrives.
-    private var suppressCloseAlert = false
 
-    /// Called when this terminal is done (window closed + resolved, or terminated).
+    /// Called when this terminal is done, however it ended.
     var onFinished: ((DockedTerminal) -> Void)?
     /// Cancel path of the post-close alert: give this session a new window, on
     /// the folder it was showing.
     var onWantsNewWindow: ((TerminalSession, String?) -> Void)?
 
-    /// Docks to the frontmost Finder window. Fails (nil) if there is no usable
-    /// window or no room could be freed.
-    init?(session: TerminalSession, side: DockSide) {
+    /// Docks to the window `tracker` is attached to. The caller has made sure that it has no
+    /// terminal yet: a second one would take its room from the same window. Fails (nil) if no
+    /// room could be freed.
+    init?(session: TerminalSession, side: DockSide, tracker: WindowTracker) {
+        guard let id = tracker.windowID, let f0 = tracker.currentFrame() else { return nil }
         self.session = session
         self.side = side
-        self.panel = TerminalPanel(terminal: session.view)
-        panel.side = side
-
-        guard WindowTracker.isTrusted, let f0 = tracker.attachToFrontWindow() else { return nil }
-        // Resolve the CGWindowID BEFORE resizing: CGWindowList bounds lag behind
-        // AX writes, so a post-shrink lookup mismatches and fails.
-        guard let id = tracker.windowNumber() else { return nil }
+        self.tracker = tracker
         windowID = id
+        panel = TerminalPanel(terminal: session.view)
+        panel.side = side
 
         if let space = SpaceReservation.fullScreenSpace(of: id) {
             guard reserveStrip(TerminalPanel.defaultHeight, in: space, from: f0) else { return nil }
         } else {
-            guard let freed = Self.makeRoom(tracker: tracker, side: side, from: f0) else { return nil }
-            shrunkBy = freed
-            terminalHeight = (freed - TerminalPanel.gap).rounded()
+            guard makeRoom(from: f0) else { return nil }
         }
         docked = true
         panel.setOverlay(reservedSpace != nil)
@@ -159,6 +152,7 @@ final class DockedTerminal {
         session.onDirChangeFromShell = { path in
             FinderBridge.navigate(to: path)
         }
+        session.onExit = { [weak self] in self?.finish() }
         // A resize per mouse event means an AX (or space) write per event, which Finder
         // cannot keep up with: the deltas pile into visible lag. One per display tick is enough.
         panel.onResizeDrag = { [weak self] delta in
@@ -287,11 +281,8 @@ final class DockedTerminal {
             shrunkBy = pre.shrink
             terminalHeight = pre.height
             devLog("window left fullscreen -> resuming previous dock (\(shrunkBy))")
-        } else if let f = tracker.currentFrame(),
-                  let freed = Self.makeRoom(tracker: tracker, side: side, from: f) {
-            shrunkBy = freed
-            terminalHeight = (freed - TerminalPanel.gap).rounded()
-            devLog("window left fullscreen -> docked (freed \(freed))")
+        } else if let f = tracker.currentFrame(), makeRoom(from: f) {
+            devLog("window left fullscreen -> docked (freed \(shrunkBy))")
         } else {
             shrunkBy = 0
             docked = false
@@ -307,10 +298,10 @@ final class DockedTerminal {
 
     // MARK: Geometry
 
-    /// Shrink the Finder window along `side` to free space for the terminal.
-    /// Returns the space actually freed, or nil when the window won't give it up.
-    private static func makeRoom(tracker: WindowTracker, side: DockSide, from f0: CGRect) -> CGFloat? {
-        let extent = { (f: CGRect) in side.isVertical ? f.width : f.height }
+    /// Shrink the Finder window along `side` and take what it gives for the terminal.
+    /// False, with the window as it was, when it won't give up enough.
+    private func makeRoom(from f0: CGRect) -> Bool {
+        let extent = { [side] (f: CGRect) in side.isVertical ? f.width : f.height }
         var f = f0
 
         // A small window is still the user's window: grow it toward the dock
@@ -323,7 +314,7 @@ final class DockedTerminal {
             if extent(f2) < needed - 2 {
                 // Screen edge blocked the growth: undo; caller opens a new window.
                 tracker.adjust(side: side, by: extent(f) - extent(f2))
-                return nil
+                return false
             }
             f = f2
         }
@@ -332,12 +323,14 @@ final class DockedTerminal {
                          (extent(f) * 0.45).rounded())
         tracker.adjust(side: side, by: -wanted)
         // Verify what actually happened: AX resizes can silently clamp or fail.
-        let freed = (tracker.settledFrame(after: f).map { freedSpace(side: side, pre: f, post: $0) }) ?? 0
+        let freed = (tracker.settledFrame(after: f).map { Self.freedSpace(side: side, pre: f, post: $0) }) ?? 0
         guard freed >= TerminalPanel.minTerminalHeight + TerminalPanel.gap else {
             if freed > 0 { tracker.adjust(side: side, by: freed) }
-            return nil
+            return false
         }
-        return freed
+        shrunkBy = freed
+        terminalHeight = (freed - TerminalPanel.gap).rounded()
+        return true
     }
 
     private static func freedSpace(side: DockSide, pre f: CGRect, post f2: CGRect) -> CGFloat {
@@ -414,10 +407,11 @@ final class DockedTerminal {
     /// The active space changed.
     func spaceChanged() { updatePanelVisibility() }
 
-    /// The terminal is only on screen when its Finder window is: not minimised,
-    /// and on the space we are looking at.
+    /// The terminal is only on screen when its Finder window is: not minimised, not hidden with
+    /// Finder, and on the space we are looking at.
     func updatePanelVisibility() {
-        guard !tracker.isMinimized, Self.isOnActiveSpace(windowID) else {
+        guard !tracker.isMinimized, !WindowTracker.isFinderHidden,
+              WindowTracker.isOnScreen(windowID: windowID) else {
             if panel.isVisible { panel.orderOut(nil) }
             return
         }
@@ -437,13 +431,6 @@ final class DockedTerminal {
                 self?.spaceChanged()
             }
         }
-    }
-
-    /// Windows on other spaces are absent from the on-screen window list.
-    private static func isOnActiveSpace(_ id: CGWindowID) -> Bool {
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID)
-                as? [[String: Any]] else { return true }
-        return list.contains { ($0[kCGWindowNumber as String] as? CGWindowID) == id }
     }
 
     /// Cocoa frame of the Finder window as the window server has it right now.
@@ -528,31 +515,28 @@ final class DockedTerminal {
     /// Toggle-off entry point: ask first if something is running (the hotkey
     /// must not silently kill a busy process), then close.
     func requestClose() {
-        guard isBusy else { close(); return }
-        NSApp.activate(ignoringOtherApps: true)
-        panel.makeKeyAndOrderFront(nil)
+        guard isBusy else { finish(); return }
         presentTerminateAlert { [weak self] response in
-            if response == .alertFirstButtonReturn { self?.close() }
+            if response == .alertFirstButtonReturn { self?.finish() }
         }
     }
 
-    /// Hide, give the space back, end this controller.
-    private func close() {
+    /// Every way this terminal ends comes through here. The window gets its size back before it
+    /// closes: Finder opens the folder again in the size its window had then.
+    private func finish(closingWindow: Bool = false, endingShell: Bool = true) {
         teardown()
+        // Fade first: Finder's close animation then runs alongside it rather than the panel
+        // vanishing once the window is already gone.
         panel.hide()
         restoreWindow()
-        session.terminate()
+        if closingWindow { tracker.pressCloseButton() }
+        if endingShell { session.terminate() }
         onFinished?(self)
-    }
-
-    /// App quitting: restore Finder geometry only.
-    func restoreOnQuit() {
-        restoreWindow()
     }
 
     /// Hand the window back exactly as we found it: its own size, and its
     /// fullscreen space when it had one.
-    private func restoreWindow() {
+    func restoreWindow() {
         let freed = shrunkBy
         shrunkBy = 0
         docked = false
@@ -598,11 +582,8 @@ final class DockedTerminal {
         var ok = false
         if let space, let f = tracker.currentFrame() {
             ok = reserveStrip(height, in: space, from: f)
-        } else if let f = tracker.currentFrame(),
-                  let freed = Self.makeRoom(tracker: tracker, side: newSide, from: f) {
-            shrunkBy = freed
-            terminalHeight = (freed - TerminalPanel.gap).rounded()
-            ok = true
+        } else if let f = tracker.currentFrame() {
+            ok = makeRoom(from: f)
         }
         guard ok else {
             devLog("changeSide: \(newSide.rawValue) made no room -> reverting")
@@ -610,10 +591,8 @@ final class DockedTerminal {
             panel.side = previous
             if let space, let f = tracker.currentFrame() {
                 _ = reserveStrip(height, in: space, from: f)
-            } else if let f = tracker.currentFrame(),
-                      let freed = Self.makeRoom(tracker: tracker, side: previous, from: f) {
-                shrunkBy = freed
-                terminalHeight = (freed - TerminalPanel.gap).rounded()
+            } else if let f = tracker.currentFrame() {
+                _ = makeRoom(from: f)
             }
             lastBodyRect = .zero
             redock()
@@ -638,17 +617,6 @@ final class DockedTerminal {
         _ = applyResizeDrag()
     }
 #endif
-
-    /// Cmd-W flow already resolved this terminal (terminated or kept):
-    /// the upcoming AX destroyed notification must not alert again.
-    func markResolvedBeforeClose() {
-        suppressCloseAlert = true
-    }
-
-    /// Close our Finder window via AX (used by the Terminate paths).
-    func closeFinderWindow() {
-        tracker.pressCloseButton()
-    }
 
     /// Last Finder window frame we read (Cocoa space). Lets the event tap rule a
     /// click out without asking Finder anything.
@@ -693,9 +661,6 @@ final class DockedTerminal {
         return true
     }
 
-    /// Folder the shell is in: where a replacement window should open.
-    var currentFolder: String? { session.currentDir }
-
     private func teardown() {
         displayLink?.invalidate()
         displayLink = nil
@@ -719,37 +684,24 @@ final class DockedTerminal {
             }
             return
         }
+        // The window took its size and its fullscreen space with it: nothing to give back.
         shrunkBy = 0
+        reservedSpace = nil
         docked = false
         teardown()
 
-        if suppressCloseAlert {
-            panel.hide()
-            onFinished?(self)
-            return
-        }
-
         // Warn per the ALERTS setting; Cancel re-docks the session to a new window.
-        if !AppSettings.alertAlways && !isBusy {
-            panel.hide()
-            session.terminate()
-            onFinished?(self)
-            return
-        }
+        guard AppSettings.alertAlways || isBusy else { finish(); return }
         presentTerminateAlert { [weak self] response in
             guard let self else { return }
             switch response {
             case .alertFirstButtonReturn:
-                self.session.terminate()
-                self.panel.hide()
-                self.onFinished?(self)
+                finish()
             case .alertSecondButtonReturn:
-                // Cancel: keep the session alive, re-dock it to a new window.
-                self.panel.hide()
-                let session = self.session
-                let folder = self.currentFolder
-                self.onFinished?(self)
-                self.onWantsNewWindow?(session, folder)
+                // Cancel: the shell lives on in a new window, on the folder it was showing.
+                let folder = session.currentDir
+                finish(endingShell: false)
+                onWantsNewWindow?(session, folder)
             default:
                 break   // superseded (.stop): a newer alert owns the decision
             }
@@ -760,23 +712,10 @@ final class DockedTerminal {
     /// button): ask first: always, or only while a process runs, per the ALERTS
     /// setting. Cancel leaves the window exactly as it was.
     func confirmClose() {
-        if !AppSettings.alertAlways && !isBusy {
-            markResolvedBeforeClose()
-            panel.hide()
-            closeFinderWindow()
-            session.terminate()
-            return
-        }
-        NSApp.activate(ignoringOtherApps: true)
-        panel.makeKeyAndOrderFront(nil)
+        guard AppSettings.alertAlways || isBusy else { finish(closingWindow: true); return }
         presentTerminateAlert { [weak self] response in
-            guard let self, response == .alertFirstButtonReturn else { return }   // Cancel: window stays open
-            self.markResolvedBeforeClose()
-            // Fade first: Finder's close animation then runs alongside it rather
-            // than the panel vanishing once the window is already gone.
-            self.panel.hide()
-            self.closeFinderWindow()
-            self.session.terminate()
+            // Cancel: the window stays open.
+            if response == .alertFirstButtonReturn { self?.finish(closingWindow: true) }
         }
     }
 
@@ -790,6 +729,7 @@ final class DockedTerminal {
         alert.addButton(withTitle: "Terminate")
         alert.addButton(withTitle: "Cancel")
         NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
         alert.beginSheetModal(for: panel, completionHandler: completion)
     }
 }

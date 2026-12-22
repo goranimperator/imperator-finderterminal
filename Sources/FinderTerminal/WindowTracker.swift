@@ -7,6 +7,10 @@ import ApplicationServices
 final class WindowTracker {
     private var observer: AXObserver?
     private(set) var window: AXUIElement?
+    /// The window server's number for the tracked window, which is Finder's own `id` for it too.
+    /// Found when attaching, before anything is resized: the two are matched by frame, and the
+    /// server's list lags behind Accessibility writes.
+    private(set) var windowID: CGWindowID?
 
     var onGeometryChange: (() -> Void)?   // moved / resized
     var onFolderChange: (() -> Void)?     // title changed ~= navigated
@@ -33,11 +37,13 @@ final class WindowTracker {
             && (full as? Bool) == true
     }
 
-    /// Grab the frontmost Finder window as the tracked window. Returns its Cocoa frame.
+    /// Grab the frontmost Finder window as the tracked window. Returns its Cocoa frame, or nil
+    /// when there is no window that can be told apart from the others.
     @discardableResult
     func attachToFrontWindow() -> CGRect? {
         stopObserving()
         window = nil
+        windowID = nil
         guard let pid = Self.finderPID() else { return nil }
         let app = AXUIElementCreateApplication(pid)
         var win: CFTypeRef?
@@ -51,7 +57,8 @@ final class WindowTracker {
                 window = arr.first(where: Self.isStandardWindow)
             }
         }
-        return currentFrame()
+        windowID = windowNumber()
+        return windowID == nil ? nil : currentFrame()
     }
 
     /// Re-attach to a specific window by its CGWindowID. Used when a fullscreen
@@ -61,6 +68,7 @@ final class WindowTracker {
     func attach(windowID: CGWindowID) -> CGRect? {
         stopObserving()
         window = nil
+        self.windowID = nil
         guard let pid = Self.finderPID() else { return nil }
         let app = AXUIElementCreateApplication(pid)
         var wins: CFTypeRef?
@@ -68,7 +76,10 @@ final class WindowTracker {
               let candidates = wins as? [AXUIElement] else { return nil }
         for candidate in candidates where Self.isStandardWindow(candidate) {
             window = candidate
-            if windowNumber() == windowID { return currentFrame() }
+            if windowNumber() == windowID {
+                self.windowID = windowID
+                return currentFrame()
+            }
         }
         window = nil
         return nil
@@ -79,6 +90,20 @@ final class WindowTracker {
         guard let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID)
                 as? [[String: Any]] else { return false }
         return list.contains { ($0[kCGWindowNumber as String] as? CGWindowID) == windowID }
+    }
+
+    /// Is this window on the space we are looking at? One on another space, in the Dock or in a
+    /// hidden app is not, and neither is one whose space is still sliding in.
+    static func isOnScreen(windowID: CGWindowID) -> Bool {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID)
+                as? [[String: Any]] else { return true }
+        return list.contains { ($0[kCGWindowNumber as String] as? CGWindowID) == windowID }
+    }
+
+    /// True while Finder is hidden (Cmd-H).
+    static var isFinderHidden: Bool {
+        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder")
+            .first?.isHidden ?? false
     }
 
     /// Raw AX frame: top-left origin, same coordinate space as CGWindowList.
@@ -124,9 +149,8 @@ final class WindowTracker {
     }
 
     /// CGWindowID of the tracked window, resolved by matching the AX frame
-    /// against Finder's on-screen windows. Used to slot the terminal panel
-    /// directly above its Finder window in the global z-order.
-    func windowNumber() -> CGWindowID? {
+    /// against Finder's on-screen windows.
+    private func windowNumber() -> CGWindowID? {
         // On-screen first (cheapest, unambiguous). A window in a fullscreen space
         // that is not the space being shown is absent from that list, so fall
         // back to every window before giving up.

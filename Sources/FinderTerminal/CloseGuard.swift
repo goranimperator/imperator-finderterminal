@@ -22,7 +22,10 @@ final class CloseGuard {
     /// stray click on the button.
     private var swallowingClick = false
 
-    init() {
+    /// Start listening. macOS refuses the tap until the app has Accessibility, and that can be
+    /// granted while the app runs, so every terminal that opens calls this.
+    func start() {
+        guard tap == nil else { return }
         let mask = CGEventMask(1 << CGEventType.keyDown.rawValue)
             | CGEventMask(1 << CGEventType.leftMouseDown.rawValue)
             | CGEventMask(1 << CGEventType.leftMouseUp.rawValue)

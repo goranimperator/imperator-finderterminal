@@ -84,7 +84,8 @@ opens one and docks to it.
 - **Minimize.** Minimizing the Finder window fades the terminal out with the Dock animation, and
   brings it back on restore.
 - **Closing.** Closing a Finder window that has a terminal attached asks first. Cancel keeps the
-  window and the folder.
+  window and the folder. `exit` in the shell closes the terminal and leaves the window open.
+  **Quit** asks first when a program still runs in a terminal.
 - **Updates.** Once a day the app asks GitHub whether a newer release is out. A newer version
   shows as a row in the menu bar panel and as one notification, and both open the release page.
   Installing is manual: the download arrives quarantined like the first one did, so run the
@@ -119,8 +120,9 @@ the real Finder: a separate window, anchored to the Finder window and moved with
   minimize, fullscreen transitions and closes.
 - The panel follows the Finder window from a `CADisplayLink`, one apply per frame, and pauses when
   nothing moves. While you drag the Finder window by hand, the panel rides the mouse and starts the
-  moment the window server reports the window moved, instead of waiting for Accessibility. It hides whenever neither Finder nor the terminal is frontmost, and the Finder
-  window's original size is restored when the terminal closes.
+  moment the window server reports the window moved, instead of waiting for Accessibility. It is on
+  screen only when its Finder window is: not while the window is minimized, hidden with `⌘H` or on
+  another space. The Finder window gets its original size back when the terminal closes.
 - **Fullscreen** is the one case where Accessibility writes are dropped by the system. Room is made
   with a private SkyLight call (`SLSSpaceSetEdgeReservation`) that reserves a strip of the fullscreen
   space. Every symbol is resolved at runtime, so a macOS release that removes it degrades to "no
