@@ -160,8 +160,9 @@ make test
 make clean
 ```
 
-`make test` runs the unit tests for the parts that need no window and no Finder. `make` and `make install` both call `./build.sh`, which compiles with SwiftPM, assembles the bundle
-and codesigns it with the local `Imperator Dev` identity so macOS keeps the permission grants across
+`make test` runs the unit tests for the parts that need no window and no Finder. `make` and
+`make install` both call `./build.sh`, which compiles with SwiftPM, assembles the bundle and
+codesigns it with the local `Imperator Dev` identity so macOS keeps the permission grants across
 rebuilds. Override with `CODESIGN_IDENTITY=... ./build.sh`. A release build also has the hardened
 runtime: no other program can load its code into the app and use the app's permissions.
 

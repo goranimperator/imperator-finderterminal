@@ -4,10 +4,12 @@ DIST     = dist
 ZIP      = $(DIST)/Imperator-FinderTerminal-$(VERSION).zip
 # What the release being cut changes, the lead of its notes. Replace it for each
 # release; NOTES="..." on the command line overrides it.
-NOTES ?= The menu bar panel closes when you switch to another app, as the system's own \
-panels do, and it opens and closes without animation. SwiftTerm, the terminal engine, moves \
-to 1.99.6, which fixes a crash when you hold Command over some links. The copyright line in \
-About is easier to read.
+NOTES ?= A folder change in Finder no longer types into a program that runs in the terminal, \
+and a program there can no longer read your clipboard. Each terminal follows its own Finder \
+window and the tab you choose in it. A Finder window gets its full size back before it closes, \
+so the folder opens at that size again. Quit asks first when a program still runs in a terminal. \
+The scrollback keeps 10,000 lines, up from 500. Other programs can no longer load code into the \
+app and use its permissions.
 # The GitHub release notes; `release` and `check-version` come from imperator.mk.
 # strip puts one space between the lead and the rest, and none when NOTES is empty.
 RELEASE_NOTES = $(strip $(NOTES) A keyboard-triggered terminal that docks beside the frontmost real Finder window. Requires macOS 14 or later, Apple silicon; built and tested on macOS 26 and 27 only. Accessibility, Automation and Input Monitoring have to be granted in System Settings. Self-signed and not notarized, so Gatekeeper blocks the first launch, offering only Move to Trash and Done: click Done, then run \`xattr -dr com.apple.quarantine \"/Applications/$(APP_NAME).app\"\`. A downloaded update meets the same prompt, so run it again after updating.)
