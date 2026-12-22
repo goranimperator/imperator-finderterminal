@@ -73,9 +73,7 @@ enum SpaceReservation {
     /// Safety net: a crash leaves a reservation behind, and the strip would stay
     /// empty until the user leaves fullscreen. Clear Finder's on launch.
     static func clearStaleFinderReservations() {
-        guard let pid = NSRunningApplication
-            .runningApplications(withBundleIdentifier: "com.apple.finder")
-            .first?.processIdentifier else { return }
+        guard let pid = WindowTracker.finder?.processIdentifier else { return }
         for (space, owner) in fullScreenSpaces() where owner == pid {
             clear(space: space)
         }

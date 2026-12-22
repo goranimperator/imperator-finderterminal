@@ -124,9 +124,7 @@ final class DockedTerminal {
                 self.dragBase = nil
             }
             self.redock()
-            // reassertOrder enumerates every on-screen window; doing that per
-            // notification during a drag is the expensive part. The mouse-up
-            // handler re-asserts once the drag ends.
+            // Not for every step of a drag: the mouse-up handler does it when the drag ends.
             if NSEvent.pressedMouseButtons & 1 == 0 { self.reassertOrder() }
         }
         // The title changed: Finder navigated.
@@ -148,13 +146,9 @@ final class DockedTerminal {
         }
         // Clicking the panel raises only the panel; bring its window along. The folder is asked
         // for here too: Finder reports a new title, and A/src and B/src have the same one.
-        NotificationCenter.default.addObserver(
-            forName: NSWindow.didBecomeKeyNotification, object: panel, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.raiseWithWindow()
-                self?.syncFolder()
-            }
+        panel.onBecomeKey = { [weak self] in
+            self?.raiseWithWindow()
+            self?.syncFolder()
         }
         // cd in this shell steers its own window.
         session.onDirChangeFromShell = { [weak self] path in
@@ -478,15 +472,6 @@ final class DockedTerminal {
         }
     }
 
-    /// Cocoa frame of the Finder window as the window server has it right now.
-    private func serverFrame() -> CGRect? {
-        guard let list = CGWindowListCopyWindowInfo([.optionIncludingWindow], windowID)
-                as? [[String: Any]],
-              let b = list.first?[kCGWindowBounds as String] as? NSDictionary,
-              let r = CGRect(dictionaryRepresentation: b) else { return nil }
-        return WindowTracker.axToCocoa(r)
-    }
-
     /// Mouse-riding drag prediction (fed from the global drag monitor).
     func predictDragPosition() {
         guard docked else { return }
@@ -498,7 +483,7 @@ final class DockedTerminal {
         // marquee) leaves the window where it is, so it still never drives the
         // panel.
         if dragBase == nil, !splitterDragging, let anchor = pendingDragAnchor,
-           let f = serverFrame(), f.origin != anchor.finder.origin,
+           let f = WindowTracker.serverFrame(windowID: windowID), f.origin != anchor.finder.origin,
            f.size == anchor.finder.size {
             dragBase = anchor
         }

@@ -78,6 +78,7 @@ final class UpdateChecker: NSObject {
         timer = Timer.scheduledTimer(withTimeInterval: 60 * 60, repeats: true) { _ in
             Task { @MainActor in UpdateChecker.shared.checkIfDue() }
         }
+        timer?.tolerance = 10 * 60      // macOS can run it together with other work
         checkIfDue()
     }
 

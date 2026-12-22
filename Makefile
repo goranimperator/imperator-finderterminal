@@ -26,7 +26,7 @@ test:
 
 install: release-build
 	@killall FinderTerminal 2>/dev/null || true
-	@sleep 0.5
+	@for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -x FinderTerminal >/dev/null || break; sleep 0.3; done
 	rm -rf "/Applications/$(APP_NAME).app"
 	cp -R "$(BUNDLE)" "/Applications/$(APP_NAME).app"
 	open "/Applications/$(APP_NAME).app"

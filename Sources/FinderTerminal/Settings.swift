@@ -45,7 +45,7 @@ enum BuiltInTheme: String, CaseIterable, Identifiable {
         case .pro: ("#000000", "#F2F2F2", "#4D4D4D", "#414141")
         case .redSands: ("#7A251E", "#D7C9A7", "#FFFFFF", "#A4A390")
         case .silverAerogel: ("#929292", "#000000", "#939393", "#C1DDFF")
-        case .solidColors: ("#FFFFFF", "#000000", "#7F7F7F", "#A5CDFF")
+        case .solidColors: ("#FFFFFF", "#000000", "#CBCBCB", "#A5CDFF")
         case .dracula: ("#282A36", "#F8F8F2", "#F8F8F2", "#44475A")
         case .solarizedDark: ("#002B36", "#839496", "#839496", "#073642")
         case .monokai: ("#272822", "#F8F8F2", "#F8F8F2", "#49483E")
@@ -119,6 +119,13 @@ enum AppSettings {
     static let focusKey = "ft.focus"
     static let hideInMissionControlKey = "ft.hideInMissionControl"
 
+    // What a setting is until the user chooses, for the views and for the code below.
+    static let defaultPosition = DockSide.bottom
+    static let defaultAlertMode = "always"
+    static let defaultFocus = "terminal"
+    static let defaultHotkeyKeyCode = 10            // kVK_ISO_Section
+    static let defaultHotkeyModifiers = 256 | 2048  // cmdKey | optionKey
+
     /// True = keep the terminal out of the Mission Control and Exposé overview,
     /// so only the Finder window shows there. Off by default: the terminal is a
     /// real window and hiding it is a preference, not a fix.
@@ -129,21 +136,20 @@ enum AppSettings {
     /// True (default) = the terminal takes keyboard focus when it opens;
     /// false ("finder") = Finder keeps focus and the terminal just appears.
     static var focusTerminalOnOpen: Bool {
-        UserDefaults.standard.string(forKey: focusKey) != "finder"
+        (UserDefaults.standard.string(forKey: focusKey) ?? defaultFocus) != "finder"
     }
 
     /// True (default) = warn on every close of a window with a terminal;
     /// false ("busy") = warn only when a process is running.
     static var alertAlways: Bool {
-        UserDefaults.standard.string(forKey: alertModeKey) != "busy"
+        (UserDefaults.standard.string(forKey: alertModeKey) ?? defaultAlertMode) != "busy"
     }
 
     /// Carbon key code + Carbon modifier mask for the toggle hotkey.
-    /// Default: Command-Option-Section (kVK_ISO_Section = 10, cmd|opt = 256|2048).
     static var hotkey: (keyCode: UInt32, modifiers: UInt32) {
         let d = UserDefaults.standard
-        let code = d.object(forKey: hotkeyKeyCodeKey) as? Int ?? 10
-        let mods = d.object(forKey: hotkeyModifiersKey) as? Int ?? (256 | 2048)
+        let code = d.object(forKey: hotkeyKeyCodeKey) as? Int ?? defaultHotkeyKeyCode
+        let mods = d.object(forKey: hotkeyModifiersKey) as? Int ?? defaultHotkeyModifiers
         return (UInt32(code), UInt32(mods))
     }
 
@@ -158,7 +164,7 @@ enum AppSettings {
     }
 
     static var position: DockSide {
-        DockSide(rawValue: UserDefaults.standard.string(forKey: positionKey) ?? "") ?? .bottom
+        DockSide(rawValue: UserDefaults.standard.string(forKey: positionKey) ?? "") ?? defaultPosition
     }
 
     /// The sizes that can be chosen, in points.

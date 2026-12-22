@@ -19,22 +19,49 @@ final class WindowTracker {
 
     static var isTrusted: Bool { AXIsProcessTrusted() }
 
-    private static func finderPID() -> pid_t? {
-        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder")
-            .first?.processIdentifier
+    static let finderID = "com.apple.finder"
+
+    static var finder: NSRunningApplication? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: finderID).first
     }
+
+    // MARK: Accessibility reads
+
+    /// Works, but is not among the names Accessibility publishes.
+    private static let fullScreen = "AXFullScreen"
+
+    private static func value(_ attribute: String, of element: AXUIElement) -> CFTypeRef? {
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success ? value : nil
+    }
+
+    private static func flag(_ attribute: String, of element: AXUIElement) -> Bool {
+        value(attribute, of: element) as? Bool ?? false
+    }
+
+    /// Top-left origin, the same coordinate space as CGWindowList and CGEvent.
+    private static func frame(of element: AXUIElement) -> CGRect? {
+        guard let position = value(kAXPositionAttribute, of: element),
+              let size = value(kAXSizeAttribute, of: element) else { return nil }
+        var frame = CGRect.zero
+        AXValueGetValue(position as! AXValue, .cgPoint, &frame.origin)
+        AXValueGetValue(size as! AXValue, .cgSize, &frame.size)
+        return frame
+    }
+
+    private static func windows(of app: AXUIElement) -> [AXUIElement] {
+        value(kAXWindowsAttribute, of: app) as? [AXUIElement] ?? []
+    }
+
+    // MARK: The tracked window
 
     /// True for real, user-facing Finder windows: filters out the desktop window,
     /// which Finder also reports (it spans the whole screen and must never be docked to).
     private static func isStandardWindow(_ w: AXUIElement) -> Bool {
-        var subrole: CFTypeRef?
-        if AXUIElementCopyAttributeValue(w, kAXSubroleAttribute as CFString, &subrole) == .success,
-           let s = subrole as? String, s == (kAXStandardWindowSubrole as String) { return true }
         // A fullscreen window is a real window whatever subrole it reports; the
         // desktop never carries the fullscreen attribute.
-        var full: CFTypeRef?
-        return AXUIElementCopyAttributeValue(w, "AXFullScreen" as CFString, &full) == .success
-            && (full as? Bool) == true
+        value(kAXSubroleAttribute, of: w) as? String == kAXStandardWindowSubrole
+            || flag(fullScreen, of: w)
     }
 
     /// Grab the frontmost Finder window as the tracked window. Returns its Cocoa frame, or nil
@@ -44,18 +71,13 @@ final class WindowTracker {
         stopObserving()
         window = nil
         windowID = nil
-        guard let pid = Self.finderPID() else { return nil }
+        guard let pid = Self.finder?.processIdentifier else { return nil }
         let app = AXUIElementCreateApplication(pid)
-        var win: CFTypeRef?
-        if AXUIElementCopyAttributeValue(app, kAXMainWindowAttribute as CFString, &win) == .success,
-           let w = win, Self.isStandardWindow(w as! AXUIElement) {
-            window = (w as! AXUIElement)
+        if let main = Self.value(kAXMainWindowAttribute, of: app).map({ $0 as! AXUIElement }),
+           Self.isStandardWindow(main) {
+            window = main
         } else {
-            var wins: CFTypeRef?
-            if AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &wins) == .success,
-               let arr = wins as? [AXUIElement] {
-                window = arr.first(where: Self.isStandardWindow)
-            }
+            window = Self.windows(of: app).first(where: Self.isStandardWindow)
         }
         windowID = windowNumber()
         return windowID == nil ? nil : currentFrame()
@@ -69,12 +91,9 @@ final class WindowTracker {
         stopObserving()
         window = nil
         self.windowID = nil
-        guard let pid = Self.finderPID() else { return nil }
-        let app = AXUIElementCreateApplication(pid)
-        var wins: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &wins) == .success,
-              let candidates = wins as? [AXUIElement] else { return nil }
-        for candidate in candidates where Self.isStandardWindow(candidate) {
+        guard let pid = Self.finder?.processIdentifier else { return nil }
+        for candidate in Self.windows(of: AXUIElementCreateApplication(pid))
+        where Self.isStandardWindow(candidate) {
             window = candidate
             if windowNumber() == windowID {
                 self.windowID = windowID
@@ -96,10 +115,8 @@ final class WindowTracker {
     /// True when the window has more tabs than the one in front. Finder makes a window of every
     /// tab, all with the same frame, and Accessibility lists only the one that is shown.
     var hasTabs: Bool {
-        var children: CFTypeRef?
-        guard let w = window,
-              AXUIElementCopyAttributeValue(w, kAXChildrenAttribute as CFString, &children) == .success,
-              let parts = children as? [AXUIElement] else { return false }
+        guard let window, let parts = Self.value(kAXChildrenAttribute, of: window) as? [AXUIElement]
+        else { return false }
         return parts.contains { part in
             var tabs: CFIndex = 0
             return AXUIElementGetAttributeValueCount(part, kAXTabsAttribute as CFString, &tabs) == .success
@@ -117,46 +134,34 @@ final class WindowTracker {
     /// Is this window on the space we are looking at? One on another space, in the Dock or in a
     /// hidden app is not, and neither is one whose space is still sliding in.
     static func isOnScreen(windowID: CGWindowID) -> Bool {
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID)
-                as? [[String: Any]] else { return true }
-        return list.contains { ($0[kCGWindowNumber as String] as? CGWindowID) == windowID }
+        guard let list = serverInfo(windowID: windowID) else { return true }
+        return list.first?[kCGWindowIsOnscreen as String] as? Bool ?? false
+    }
+
+    /// Cocoa frame of a window as the window server has it right now, ahead of Accessibility.
+    static func serverFrame(windowID: CGWindowID) -> CGRect? {
+        guard let bounds = serverInfo(windowID: windowID)?.first?[kCGWindowBounds as String] as? NSDictionary
+        else { return nil }
+        return CGRect(dictionaryRepresentation: bounds).map(axToCocoa)
+    }
+
+    private static func serverInfo(windowID: CGWindowID) -> [[String: Any]]? {
+        CGWindowListCopyWindowInfo([.optionIncludingWindow], windowID) as? [[String: Any]]
     }
 
     /// True while Finder is hidden (Cmd-H).
-    static var isFinderHidden: Bool {
-        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder")
-            .first?.isHidden ?? false
-    }
-
-    /// Raw AX frame: top-left origin, same coordinate space as CGWindowList.
-    private func rawFrame() -> CGRect? {
-        guard let w = window else { return nil }
-        var posRef: CFTypeRef?
-        var sizeRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(w, kAXPositionAttribute as CFString, &posRef) == .success,
-              AXUIElementCopyAttributeValue(w, kAXSizeAttribute as CFString, &sizeRef) == .success
-        else { return nil }
-        var p = CGPoint.zero
-        var s = CGSize.zero
-        AXValueGetValue(posRef as! AXValue, .cgPoint, &p)
-        AXValueGetValue(sizeRef as! AXValue, .cgSize, &s)
-        return CGRect(origin: p, size: s)
-    }
+    static var isFinderHidden: Bool { finder?.isHidden ?? false }
 
     /// Cocoa (bottom-left origin, global) frame of the tracked window.
     func currentFrame() -> CGRect? {
-        rawFrame().map(Self.axToCocoa)
+        window.flatMap(Self.frame).map(Self.axToCocoa)
     }
 
     /// True while the window owns a fullscreen space. Such a window cannot be
     /// resized through AX, the space fixes its frame, so the terminal has to
     /// overlay it instead of docking beside it.
     var isFullScreen: Bool {
-        guard let w = window else { return false }
-        var v: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(w, "AXFullScreen" as CFString, &v) == .success
-        else { return false }
-        return (v as? Bool) ?? false
+        window.map { Self.flag(Self.fullScreen, of: $0) } ?? false
     }
 
     /// Finder applies AX position/size writes asynchronously; reading straight
@@ -193,7 +198,7 @@ final class WindowTracker {
     }
 
     private func windowNumber(options: CGWindowListOption) -> CGWindowID? {
-        guard let pid = Self.finderPID(), let raw = rawFrame(),
+        guard let pid = Self.finder?.processIdentifier, let raw = window.flatMap(Self.frame),
               let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID)
                 as? [[String: Any]] else { return nil }
         for info in list {
@@ -214,27 +219,18 @@ final class WindowTracker {
     /// edge. AX origin is top-left, so changes toward top/left also move the origin;
     /// the opposite edge stays put: freeing space for the terminal on that side.
     func adjust(side: DockSide, by delta: CGFloat) {
-        guard let w = window else { return }
-        var posRef: CFTypeRef?
-        var sizeRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(w, kAXPositionAttribute as CFString, &posRef) == .success,
-              AXUIElementCopyAttributeValue(w, kAXSizeAttribute as CFString, &sizeRef) == .success
-        else { return }
-        var p = CGPoint.zero
-        var s = CGSize.zero
-        AXValueGetValue(posRef as! AXValue, .cgPoint, &p)
-        AXValueGetValue(sizeRef as! AXValue, .cgSize, &s)
+        guard let window, var frame = Self.frame(of: window) else { return }
         switch side {
-        case .bottom: s.height += delta
-        case .top: p.y -= delta; s.height += delta
-        case .left: p.x -= delta; s.width += delta
-        case .right: s.width += delta
+        case .bottom: frame.size.height += delta
+        case .top: frame.origin.y -= delta; frame.size.height += delta
+        case .left: frame.origin.x -= delta; frame.size.width += delta
+        case .right: frame.size.width += delta
         }
-        if let pv = AXValueCreate(.cgPoint, &p) {
-            AXUIElementSetAttributeValue(w, kAXPositionAttribute as CFString, pv)
+        if let position = AXValueCreate(.cgPoint, &frame.origin) {
+            AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, position)
         }
-        if let sv = AXValueCreate(.cgSize, &s) {
-            AXUIElementSetAttributeValue(w, kAXSizeAttribute as CFString, sv)
+        if let size = AXValueCreate(.cgSize, &frame.size) {
+            AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, size)
         }
     }
 
@@ -244,43 +240,25 @@ final class WindowTracker {
     @discardableResult
     func setFullScreen(_ on: Bool) -> Bool {
         guard let w = window else { return false }
-        return AXUIElementSetAttributeValue(w, "AXFullScreen" as CFString, on as CFTypeRef) == .success
+        return AXUIElementSetAttributeValue(w, Self.fullScreen as CFString, on as CFTypeRef) == .success
     }
 #endif
 
     /// True while the window sits in the Dock. Its frame is meaningless then,
     /// and the terminal must go with it.
     var isMinimized: Bool {
-        guard let w = window else { return false }
-        var v: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(w, kAXMinimizedAttribute as CFString, &v) == .success
-        else { return false }
-        return (v as? Bool) ?? false
+        window.map { Self.flag(kAXMinimizedAttribute, of: $0) } ?? false
     }
 
     /// The close button's rect in AX space (top-left origin): the same space
     /// CGEvent reports mouse locations in, so a click can be hit-tested directly.
-    func closeButtonFrame() -> CGRect? { buttonFrame(kAXCloseButtonAttribute) }
+    func closeButtonFrame() -> CGRect? { button(kAXCloseButtonAttribute).flatMap(Self.frame) }
 
     /// Same, for the yellow minimise button.
-    func minimizeButtonFrame() -> CGRect? { buttonFrame(kAXMinimizeButtonAttribute) }
+    func minimizeButtonFrame() -> CGRect? { button(kAXMinimizeButtonAttribute).flatMap(Self.frame) }
 
-    private func buttonFrame(_ attribute: String) -> CGRect? {
-        guard let w = window else { return nil }
-        var btn: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(w, attribute as CFString, &btn) == .success,
-              let button = btn else { return nil }
-        let element = button as! AXUIElement
-        var posRef: CFTypeRef?
-        var sizeRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &posRef) == .success,
-              AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &sizeRef) == .success
-        else { return nil }
-        var p = CGPoint.zero
-        var s = CGSize.zero
-        AXValueGetValue(posRef as! AXValue, .cgPoint, &p)
-        AXValueGetValue(sizeRef as! AXValue, .cgSize, &s)
-        return CGRect(origin: p, size: s)
+    private func button(_ attribute: String) -> AXUIElement? {
+        window.flatMap { Self.value(attribute, of: $0) }.map { $0 as! AXUIElement }
     }
 
     /// Raise the tracked window in the global window order without activating
@@ -294,12 +272,8 @@ final class WindowTracker {
     /// Press the tracked window's close button (AX): closes the Finder window
     /// exactly like clicking the red button.
     func pressCloseButton() {
-        guard let w = window else { return }
-        var btn: CFTypeRef?
-        if AXUIElementCopyAttributeValue(w, kAXCloseButtonAttribute as CFString, &btn) == .success,
-           let b = btn {
-            AXUIElementPerformAction(b as! AXUIElement, kAXPressAction as CFString)
-        }
+        guard let button = button(kAXCloseButtonAttribute) else { return }
+        AXUIElementPerformAction(button, kAXPressAction as CFString)
     }
 
     /// AX reports top-left origin measured from the menu-bar screen; Cocoa is bottom-left.
@@ -317,7 +291,7 @@ final class WindowTracker {
     ]
 
     func startObserving() {
-        guard observer == nil, let pid = Self.finderPID(), let window else { return }
+        guard observer == nil, let pid = Self.finder?.processIdentifier, let window else { return }
 
         let callback: AXObserverCallback = { _, _, notification, refcon in
             guard let refcon else { return }

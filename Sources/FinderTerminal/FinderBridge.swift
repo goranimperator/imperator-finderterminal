@@ -47,12 +47,10 @@ enum FinderBridge {
     static func openNewWindow(at folder: String? = nil,
                               _ completion: @escaping @MainActor (CGWindowID?) -> Void) {
         let screen = NSScreen.main?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
-        let fullHeight = NSScreen.main?.frame.height ?? screen.maxY
-        let w = (screen.width * 0.5).rounded()
-        let h = (screen.height * 0.75).rounded()
-        let x = (screen.minX + (screen.width - w) / 2).rounded()
-        let cocoaY = (screen.minY + (screen.height - h) / 2).rounded()
-        let top = (fullHeight - (cocoaY + h)).rounded()   // AppleScript bounds are top-left based
+        // Half the width and three quarters of the height, in the middle. Apple events count from
+        // the same corner as Accessibility, and the conversion is the same in both directions.
+        let bounds = WindowTracker.axToCocoa(
+            screen.insetBy(dx: screen.width / 4, dy: screen.height / 8).integral)
         // Fall back to home if the folder is gone (deleted, unmounted).
         let target = folder.map { "(POSIX file \"\(PathUtil.appleScriptQuote($0))\" as alias)" }
             ?? "(path to home folder)"
@@ -64,7 +62,7 @@ enum FinderBridge {
             on error
                 set w to make new Finder window to (path to home folder)
             end try
-            set bounds of w to {\(Int(x)), \(Int(top)), \(Int(x + w)), \(Int(top + h))}
+            set bounds of w to {\(Int(bounds.minX)), \(Int(bounds.minY)), \(Int(bounds.maxX)), \(Int(bounds.maxY))}
             return (id of w) as text
         end tell
         """

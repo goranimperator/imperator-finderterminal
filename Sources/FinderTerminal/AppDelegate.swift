@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 #endif
     private var settingsWindow: NSWindow?
     private var lastSettingsFingerprint = ""
+    private var terminateSignal: DispatchSourceSignal?
 
     /// At most one terminal per Finder window.
     private var terminals: [DockedTerminal] = [] {
@@ -79,6 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         promptAccessibility()
         // A crash could have left a fullscreen space insetting its window.
         SpaceReservation.clearStaleFinderReservations()
+        endOnSignal()
 
         // Live-apply settings changes (theme colors, font size, hotkey). The notification
         // comes on whichever thread wrote a default, to any defaults in the process, so
@@ -144,7 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 for t in self.terminals {
                     if t.minimizeStarting(at: point) { break }
                 }
-            } else if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder",
+            } else if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == WindowTracker.finderID,
                       let t = self.terminal(on: self.frontmostFinderWindowID()) {
                 _ = t.minimizeStarting(at: nil)
             }
@@ -180,9 +182,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
     }
 
-    func applicationWillTerminate(_ notification: Notification) {
-        // Give the windows their space back AND kill every shell we spawned:
-        // otherwise quitting leaves orphaned login shells behind for good.
+    func applicationWillTerminate(_ notification: Notification) { endTerminals() }
+
+    /// `killall`, which `make install` uses, ends an app without telling it. Catch the signal, so
+    /// that the windows get their size back. Nothing is asked: the sender does not wait for an
+    /// answer. The handler does nothing, but it has to be there: a signal that is ignored instead
+    /// is ignored by the shells too, and then `kill` ends nothing in a terminal.
+    private func endOnSignal() {
+        signal(SIGTERM, doNothing)
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global())
+        source.setEventHandler { @Sendable [weak self] in
+            DispatchQueue.main.async {
+                self?.endTerminals()
+                exit(0)
+            }
+            sleep(2)    // a main thread that hangs does not keep the app alive
+            exit(1)
+        }
+        source.resume()
+        terminateSignal = source
+    }
+
+    /// Give the windows their space back AND kill every shell we spawned: otherwise quitting
+    /// leaves orphaned login shells behind for good.
+    private func endTerminals() {
         terminals.forEach { $0.restoreWindow() }
         terminals.forEach { $0.session.terminate() }
         spareSession?.terminate()
@@ -250,7 +273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The terminal a Cmd-W press is aimed at, if any.
     private func cmdWTarget() -> DockedTerminal? {
         switch NSWorkspace.shared.frontmostApplication?.bundleIdentifier {
-        case "com.apple.finder":
+        case WindowTracker.finderID:
             // With several tabs this closes one of them, which Finder does best itself.
             guard let t = terminal(on: frontmostFinderWindowID()), !t.hasTabs else { return nil }
             return t
@@ -405,7 +428,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func appCameOrWent(_ note: Notification) {
         let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-        guard app?.bundleIdentifier == "com.apple.finder" else { return }
+        guard app?.bundleIdentifier == WindowTracker.finderID else { return }
         if note.name == NSWorkspace.didTerminateApplicationNotification {
             terminals.forEach { $0.finderQuit() }
             return
@@ -499,7 +522,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Menu bar + popover + about
 
-    // Brandbook 8.1 + 18.1: square status item, template symbol icon, click opens popover.
+    // Brandbook 8.1 + 18.1: square status item, template icon, click opens the panel.
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
@@ -674,11 +697,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 #endif
 }
 
+/// The handler for SIGTERM. A signal comes on any thread.
+nonisolated private func doNothing(_ signal: Int32) {}
+
 /// Append a line to the dev decision log. No-op in a release build: a shipped
 /// app has no business writing a trace of the user's folders to /tmp.
-func devLog(_ s: String) {
+func devLog(_ text: @autoclosure () -> String) {
 #if DEBUG
-    let line = s + "\n"
+    let line = text() + "\n"
     let url = URL(filePath: "/tmp/ft-dock.log", directoryHint: .checkFileSystem)
     if let h = try? FileHandle(forWritingTo: url) {
         h.seekToEndOfFile()

@@ -56,6 +56,8 @@ final class TerminalPanel: NSPanel {
     var onResizeDrag: ((CGFloat) -> Void)?
     /// Outer-edge drag; positive = grow the terminal (away from Finder).
     var onBottomResizeDrag: ((CGFloat) -> Void)?
+    /// The terminal got the keyboard.
+    var onBecomeKey: (() -> Void)?
 
     init(terminal: NSView) {
         self.terminal = terminal
@@ -231,6 +233,11 @@ final class TerminalPanel: NSPanel {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+
+    override func becomeKey() {
+        super.becomeKey()
+        onBecomeKey?()
+    }
 
     /// An accessory app has no menu bar, so nothing matches the standard editing
     /// key equivalents and Cmd-C/V never reach the terminal. Route them here.

@@ -224,8 +224,8 @@ struct PopoverContentView: View {
 /// The shortcut row: the label, and the keys on a red button (brandbook 7.1's
 /// primary button, compact). A click records a new shortcut; Esc cancels.
 struct ShortcutSettings: View {
-    @AppStorage(AppSettings.hotkeyKeyCodeKey) private var hotkeyCode = 10
-    @AppStorage(AppSettings.hotkeyModifiersKey) private var hotkeyMods = 256 | 2048
+    @AppStorage(AppSettings.hotkeyKeyCodeKey) private var hotkeyCode = AppSettings.defaultHotkeyKeyCode
+    @AppStorage(AppSettings.hotkeyModifiersKey) private var hotkeyMods = AppSettings.defaultHotkeyModifiers
     @State private var isRecording = false
     /// A key was pressed that cannot be a shortcut by itself.
     @State private var needsModifier = false
@@ -312,7 +312,7 @@ struct ShortcutSettings: View {
 
 /// Warn on window close: always, or only with a live process.
 struct AlertsRadios: View {
-    @AppStorage(AppSettings.alertModeKey) private var alertMode = "always"
+    @AppStorage(AppSettings.alertModeKey) private var alertMode = AppSettings.defaultAlertMode
 
     var body: some View {
         SegmentRow {
@@ -324,7 +324,7 @@ struct AlertsRadios: View {
 
 /// Who has the keyboard when the terminal opens.
 struct FocusRadios: View {
-    @AppStorage(AppSettings.focusKey) private var focus = "terminal"
+    @AppStorage(AppSettings.focusKey) private var focus = AppSettings.defaultFocus
 
     var body: some View {
         SegmentRow {
@@ -336,7 +336,7 @@ struct FocusRadios: View {
 
 /// One row, four equal-width dock-side choices.
 struct PositionRadios: View {
-    @AppStorage(AppSettings.positionKey) private var position = DockSide.bottom.rawValue
+    @AppStorage(AppSettings.positionKey) private var position = AppSettings.defaultPosition.rawValue
 
     var body: some View {
         SegmentRow {

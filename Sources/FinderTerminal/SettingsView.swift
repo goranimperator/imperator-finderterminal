@@ -45,7 +45,7 @@ struct SettingsView: View {
                     }
                     .padding(.vertical, 10)
                     rowDivider
-                    toggleRow("Hide FinderTerminal in Mission Control", $hideInMissionControl)
+                    SwitchRow(label: "Hide FinderTerminal in Mission Control", isOn: $hideInMissionControl)
                 }
 
                 section("Appearance") {
@@ -100,7 +100,7 @@ struct SettingsView: View {
                 }
 
                 section("Updates") {
-                    toggleRow("Check for updates", $checkForUpdates)
+                    SwitchRow(label: "Check for updates", isOn: $checkForUpdates)
                         .onChange(of: checkForUpdates) { _, on in
                             if on { UpdateChecker.shared.checkIfDue() }
                         }
@@ -184,24 +184,6 @@ struct SettingsView: View {
                     .padding(.horizontal, 4)
             }
         }
-    }
-
-    /// Label on the left, brandbook 7.2 switch on the right: scaled from its
-    /// trailing edge so the drawn switch lands on the card's padding, in a row
-    /// held to 16pt with the same 10pt above and below as every other row.
-    private func toggleRow(_ label: String, _ isOn: Binding<Bool>,
-                           tint: Color = AppColors.brand) -> some View {
-        HStack(spacing: 8) {
-            Text(label).font(.system(size: 13))
-            Spacer()
-            Toggle(label, isOn: isOn)
-                .toggleStyle(.switch)
-                .scaleEffect(0.55, anchor: .trailing)
-                .tint(tint)
-                .labelsHidden()
-        }
-        .frame(height: 16)
-        .padding(.vertical, 10)
     }
 
     /// Brandbook 7.4 accordion, as one row of a card: a button header with a
@@ -423,19 +405,18 @@ private struct ThemeRowButton: View {
     }
 }
 
-/// The General section's Open at Login: the login item, read again whenever the
-/// window shows it, since the panel's footer switch can change it too.
-private struct LoginItemRow: View {
-    private let login = LaunchAtLogin.shared
+/// Label on the left, brandbook 7.2 switch on the right: scaled from its
+/// trailing edge so the drawn switch lands on the card's padding, in a row
+/// held to 16pt with the same 10pt above and below as every other row.
+private struct SwitchRow: View {
+    let label: String
+    @Binding var isOn: Bool
 
     var body: some View {
-        let isOn = login.isEnabled
         HStack(spacing: 8) {
-            Text("Open at Login").font(.system(size: 13))
+            Text(label).font(.system(size: 13))
             Spacer()
-            // A click goes through LaunchAtLogin.set; reading the state again below
-            // changes nothing.
-            Toggle("Open at Login", isOn: Binding(get: { isOn }, set: { login.set($0) }))
+            Toggle(label, isOn: $isOn)
                 .toggleStyle(.switch)
                 .scaleEffect(0.55, anchor: .trailing)
                 .tint(AppColors.brand)
@@ -443,7 +424,19 @@ private struct LoginItemRow: View {
         }
         .frame(height: 16)
         .padding(.vertical, 10)
-        .onAppear { login.refresh() }
+    }
+}
+
+/// The General section's Open at Login: the login item, read again whenever the
+/// window shows it, since the panel's footer switch can change it too.
+private struct LoginItemRow: View {
+    private let login = LaunchAtLogin.shared
+
+    var body: some View {
+        let isOn = login.isEnabled
+        // A click goes through LaunchAtLogin.set; reading the state again below changes nothing.
+        SwitchRow(label: "Open at Login", isOn: Binding(get: { isOn }, set: { login.set($0) }))
+            .onAppear { login.refresh() }
     }
 }
 

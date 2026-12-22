@@ -55,7 +55,8 @@ docking only works once Accessibility is on.
 | **Input Monitoring** | No warning before a close. `⌘W` and the red close button are intercepted so the terminal can ask before it goes away; without the grant the interception never fires. |
 | **Notifications** | No notification when a newer release is out. The row in the menu bar panel still shows it. Asked the first time there is an update to report, never at first launch. |
 
-Accessibility and Input Monitoring have to be ticked by hand: macOS shows no prompt for them.
+macOS asks for Accessibility when the app starts without it. It shows no prompt for Input
+Monitoring. Both have to be ticked by hand.
 
 ## Network
 
@@ -107,8 +108,9 @@ combination to itself, a line under the button says so.
 ## Theme
 
 By default the terminal reads your **Terminal.app default profile**: background, text, cursor and
-selection colors, all 16 ANSI colors, font and line spacing. Ten classic Terminal.app presets ship
-with the app, and colors plus font size can be set by hand in Settings.
+selection colors, all 16 ANSI colors, font and line spacing. Settings has 19 other themes, ten of
+them named after Terminal.app's own. You can also make themes with your own colors, and set the
+font size.
 
 ## Why not a real Finder extension?
 
@@ -133,9 +135,9 @@ the real Finder: a separate window, anchored to the Finder window and moved with
   with a private SkyLight call (`SLSSpaceSetEdgeReservation`) that reserves a strip of the fullscreen
   space. Every symbol is resolved at runtime, so a macOS release that removes it degrades to "no
   fullscreen docking" instead of crashing.
-- **Folder sync** works because the shell is spawned with `TERM_PROGRAM=Apple_Terminal`, so the
-  system `/etc/zshrc` emits OSC 7 on every prompt and SwiftTerm reports it back. One shared
-  "current directory" value breaks the feedback loop.
+- **Folder sync** works because the shell is spawned with `TERM_PROGRAM=Apple_Terminal`. The
+  system's own zsh and bash settings then report the folder at every prompt (OSC 7). Each terminal
+  knows the folder it is in, so a report of that same folder is not sent back to Finder.
 
 ## Build
 
@@ -244,10 +246,9 @@ needs Screen Recording permission.
 
 ## Known limits
 
-- **Multi-monitor.** The Accessibility-to-Cocoa coordinate flip uses the menu bar screen's height,
-  so docking can be off on secondary displays. Single display is exact.
-- **Non-zsh shells.** OSC 7 comes from the system zsh wiring, so bash and fish do not emit it and
-  only the Finder-to-terminal direction syncs.
+- **Multi-monitor.** Tested with one display only.
+- **Other shells.** Tested with zsh and bash. A shell that does not report its folder (OSC 7)
+  follows Finder, but Finder does not follow it.
 - **A shell inside the shell.** The app follows the shell it started. In tmux, in `sudo -s` or over
   ssh, a click in Finder does not move the inner shell.
 - **Clipboard.** A program in the terminal can put text on the clipboard (OSC 52). It cannot read it.
@@ -263,8 +264,8 @@ needs Screen Recording permission.
 
 ## Not yet built
 
-An optional `FIFinderSync` toolbar button and "Open terminal here" contextual item, multi-window
-sessions per Finder window, panel size memory.
+An optional `FIFinderSync` toolbar button and "Open terminal here" contextual item, and a terminal
+that opens in the size it had last time.
 
 ## Third-party
 

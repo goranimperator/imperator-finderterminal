@@ -62,8 +62,7 @@ final class CloseGuard {
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         // Taps silently receive nothing without Input Monitoring on recent
         // macOS: surface the grant state for diagnosis.
-        let hid = IOHIDCheckAccess(kIOHIDRequestTypeListenEvent)
-        devLog("CloseGuard: active (inputMonitoring=\(hid == kIOHIDAccessTypeGranted ? "granted" : "\(hid.rawValue)"))")
+        devLog("CloseGuard: active (inputMonitoring=\(IOHIDCheckAccess(kIOHIDRequestTypeListenEvent).rawValue), 0 = granted)")
     }
 
     private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
@@ -89,23 +88,25 @@ final class CloseGuard {
             if !on { stop() }       // it had to wait for this
             return nil
         case .keyDown:
-            // Cmd-M minimises: observe it, let it through.
-            if event.getIntegerValueField(.keyboardEventKeycode) == 46,       // M
-               event.flags.contains(.maskCommand),
-               !event.flags.contains(.maskAlternate), !event.flags.contains(.maskControl) {
-                onMinimizeStart?(nil)
-                return Unmanaged.passUnretained(event)
+            switch Self.commandKey(event) {
+            case "m":
+                onMinimizeStart?(nil)       // observe it, let it through
+            case "w" where !event.flags.contains(.maskShift):
+                if onCmdW?() ?? false { return nil }    // swallow: Finder never sees it
+            default:
+                break
             }
-            guard event.getIntegerValueField(.keyboardEventKeycode) == 13,   // W
-                  event.flags.contains(.maskCommand),
-                  !event.flags.contains(.maskAlternate),
-                  !event.flags.contains(.maskControl),
-                  !event.flags.contains(.maskShift),
-                  onCmdW?() ?? false
-            else { return Unmanaged.passUnretained(event) }
-            return nil   // swallow: Finder never sees the Cmd-W
+            return Unmanaged.passUnretained(event)
         default:
             return Unmanaged.passUnretained(event)
         }
+    }
+
+    /// What a key pressed with ⌘ (and not ⌥ or ⌃) stands for. Read from the user's layout, as
+    /// Finder does it: on a French keyboard, W sits where others have Z.
+    private static func commandKey(_ event: CGEvent) -> String? {
+        guard event.flags.intersection([.maskCommand, .maskAlternate, .maskControl]) == .maskCommand
+        else { return nil }
+        return NSEvent(cgEvent: event)?.characters(byApplyingModifiers: .command)
     }
 }
