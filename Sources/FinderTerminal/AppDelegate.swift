@@ -24,6 +24,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var spareSession: TerminalSession?
     /// Terminals on their way to a window. Another press of the hotkey would send one more.
     private var opening = 0
+    /// Room taken from windows whose terminal closed while they were fullscreen. macOS brings such
+    /// a window back in the size it had before, and then it gets this back.
+    private var owedRoom: [CGWindowID: DockedTerminal.TakenRoom] = [:]
 
     /// Quake fallback (no Accessibility): a single free-floating terminal.
     private var quakeSession: TerminalSession?
@@ -303,6 +306,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.terminals.removeAll { $0 === finished }
         }
         t.hasTerminal = { [weak self] in self?.terminal(on: $0) != nil }
+        t.onOwesRoom = { [weak self] in self?.owedRoom[$0] = $1 }
+        if t.reservedSpace != nil { t.preFullScreen = owedRoom.removeValue(forKey: t.windowID) }
         t.onWantsNewWindow = { [weak self] session, folder in
             self?.openWindow(for: session, at: folder)
         }
@@ -424,6 +429,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func spaceChanged() {
         terminals.forEach { $0.spaceChanged() }
+        payBackRoom()
+    }
+
+    /// Give the windows that have left fullscreen the room their terminals took before it. Finder
+    /// can be some milliseconds late to list such a window after the space has changed.
+    private func payBackRoom(looksLeft: Int = 4) {
+        for (id, room) in owedRoom where SpaceReservation.fullScreenSpace(of: id) == nil {
+            let window = WindowTracker()
+            if window.attach(windowID: id) != nil, window.fullScreenState == false {
+                window.adjust(side: room.side, by: room.shrink)
+            } else if looksLeft > 0 {
+                continue
+            }
+            owedRoom[id] = nil      // paid, or closed, or behind another tab
+        }
+        guard !owedRoom.isEmpty, looksLeft > 0 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            self?.payBackRoom(looksLeft: looksLeft - 1)
+        }
     }
 
     @objc private func appCameOrWent(_ note: Notification) {

@@ -138,7 +138,10 @@ Key constraints learned the hard way, do not undo them:
   and in `AXWindows`. A terminal belongs to the window the tabs share: `followTab` moves it to the
   tab that comes forward, so `DockedTerminal.windowID` changes. That is also why windows are told
   apart by `_AXUIElementGetWindow` and not by frame. The red button closes only the tab in front
-  (macOS 27.3). Merge All Windows is reported by nothing at all.
+  (macOS 27.3). Merge All Windows is reported by nothing at all. The tab that takes over from a
+  closed one is looked for only among the windows that were there when it closed: a new window opens
+  in the same place, and once it got the closed one's terminal. In fullscreen the tab bar is not
+  among the window's own parts but a step further in, with the toolbar (`WindowTracker.hasTabs`).
 - Folder sync is per window. A question about a window that we are just then sending somewhere is
   answered with nil, since the answer is old. The shell moves only when Finder's folder has changed
   since the last question: Finder cannot show every folder a shell can be in, and each time the
@@ -160,6 +163,14 @@ Key constraints learned the hard way, do not undo them:
   comes about 0.5 s later, and then the frame and the space are in place, in and out (measured). A
   window on its way is on no space at all: a panel that `spaceChanged` hides is looked at again for
   1.6 s. In and out again within 0.7 to 0.9 s left it hidden for good.
+- A fullscreen window takes no size from us, and macOS brings it back in the size it had before,
+  short of what its terminal had taken. So a terminal that ends in there leaves that amount in
+  `AppDelegate.owedRoom`, and the window gets it once it has left. At the space change itself Finder
+  did not list the window yet in 6 of 9 (measured), so `payBackRoom` looks again for 1.2 s. Then it
+  lets go: paid much later, it would change a size the user has chosen since. A window that closes in
+  there, or an app that quits then, cannot be paid (Known limits in the README). The close button
+  in there answers yes to a press through Accessibility and does nothing, so Finder is told to close
+  the window (`FinderBridge.close`).
 - `killall`, and with it `make install`, sends SIGTERM, and AppKit runs no `applicationWillTerminate`
   for it. `AppDelegate.endOnSignal` does the same work then. Its handler is an empty function and
   must not become `SIG_IGN`: an ignored signal is ignored by every shell and program started from

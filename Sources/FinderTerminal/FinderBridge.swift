@@ -1,9 +1,9 @@
 import AppKit
 
-/// Talks to Finder over Apple events: which folder a window shows, and sending a
-/// window to a folder. A window is addressed by its number: Finder's `id` for it is
-/// its `CGWindowID`. Requires Automation permission (granted on first use;
-/// NSAppleEventsUsageDescription must be in Info.plist).
+/// Talks to Finder over Apple events: which folder a window shows, sending a window
+/// to a folder, opening a window and closing one. A window is addressed by its number:
+/// Finder's `id` for it is its `CGWindowID`. Requires Automation permission (granted on
+/// first use; NSAppleEventsUsageDescription must be in Info.plist).
 ///
 /// Every Apple event runs on one private serial queue, never on the main
 /// thread. A round trip to Finder costs 15-35 ms even for the smallest
@@ -69,6 +69,13 @@ enum FinderBridge {
         Task { @FinderQueue in
             let id = run(src).flatMap { CGWindowID($0) }
             DispatchQueue.main.async { completion(id) }
+        }
+    }
+
+    /// Close one window, or one tab.
+    static func close(_ window: CGWindowID) {
+        Task { @FinderQueue in
+            _ = run("tell application \"Finder\" to close Finder window id \(window)")
         }
     }
 

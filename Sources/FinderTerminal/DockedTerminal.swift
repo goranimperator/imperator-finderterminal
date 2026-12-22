@@ -39,17 +39,21 @@ final class DockedTerminal {
     /// The two edges being dragged. Drags only add up here; the display tick applies them.
     private var splitter = EdgeDrag()
     private var outerEdge = EdgeDrag()
-    /// Dock geometry from before the window went fullscreen: the frame macOS
-    /// restores on the way out still has this shrink applied. Optional rather
-    /// than a zero sentinel: the shrink itself may be zero or negative.
-    private var preFullScreen: (shrink: CGFloat, height: CGFloat)?
+    /// What a terminal of `height` on `side` has taken from its window. Zero or less when the
+    /// splitter has handed Finder more than that.
+    struct TakenRoom { let side: DockSide, shrink, height: CGFloat }
+    /// The dock from before the window went fullscreen: the frame macOS restores on the way
+    /// out still has this shrink applied.
+    var preFullScreen: TakenRoom?
     /// Fullscreen space we reserved a strip in. A fullscreen space drops every
     /// AX resize, so room is freed by insetting the space's layout instead:
     /// the window stays in its real fullscreen space, just smaller.
-    private var reservedSpace: UInt64?
+    private(set) var reservedSpace: UInt64?
 
     /// Called when this terminal is done, however it ended.
     var onFinished: ((DockedTerminal) -> Void)?
+    /// It ended in fullscreen, where its window cannot get this room back.
+    var onOwesRoom: ((CGWindowID, TakenRoom) -> Void)?
     /// Cancel path of the post-close alert: give this session a new window, on
     /// the folder it was showing.
     var onWantsNewWindow: ((TerminalSession, String?) -> Void)?
@@ -183,13 +187,15 @@ final class DockedTerminal {
     }
 
     /// Finder makes a window of every tab and shows one of them. The terminal belongs to the
-    /// window they share, so it goes along to the tab that came forward. `closed`: the tab it was
-    /// on is gone. False when what is in front is no tab of ours.
+    /// window they share, so it goes along to the tab that came forward. False when what is in
+    /// front is no tab of ours. `left`: the tab it was on has closed, and these windows were there
+    /// then. The last tab shows no tab bar, but a window that opened later is not one of ours.
     @discardableResult
-    private func followTab(closed: Bool = false) -> Bool {
+    private func followTab(left: Set<CGWindowID>? = nil) -> Bool {
         let front = WindowTracker()
         guard docked, let f = front.attachToFrontWindow(), let id = front.windowID, id != windowID,
-              f == lastFinderFrame, closed || front.hasTabs, hasTerminal?(id) != true else { return false }
+              f == lastFinderFrame, left?.contains(id) ?? front.hasTabs, hasTerminal?(id) != true
+        else { return false }
         devLog("tab \(windowID) -> \(id)")
         tracker.move(to: front)
         windowID = id
@@ -274,10 +280,10 @@ final class DockedTerminal {
     /// come back. Asked when its size changes and again when the space does: a transition reports
     /// its size only once, and in 1 of 24 the terminal missed that and stayed below the screen.
     private func followFullScreen() {
-        if tracker.isFullScreen {
-            adoptFullScreenSpace()
-        } else if reservedSpace != nil {
-            leftFullScreenSpace()
+        switch tracker.fullScreenState {
+        case true?: adoptFullScreenSpace()
+        case false? where reservedSpace != nil: leftFullScreenSpace()
+        default: break      // no answer from Finder is not a no
         }
     }
 
@@ -300,17 +306,20 @@ final class DockedTerminal {
             return
         }
         adoptingFullScreen = false
-        // macOS restores the pre-fullscreen frame later, and that frame still
-        // carries our shrink: remember it so leaving fullscreen doesn't shrink
-        // the window a second time.
-        preFullScreen = (shrunkBy, terminalHeight)
-        shrunkBy = 0
         guard let f = tracker.currentFrame() else { return }
         devLog("window went fullscreen -> reserving strip in space \(space)")
+        let before = TakenRoom(side: side, shrink: shrunkBy, height: terminalHeight)
         panel.setOverlay(true)
         // A whole screen of room: never carry over a height the old small window
         // forced on us.
-        _ = reserveStrip(max(terminalHeight, TerminalPanel.defaultHeight), in: space, from: f)
+        guard reserveStrip(max(terminalHeight, TerminalPanel.defaultHeight), in: space, from: f) else {
+            panel.setOverlay(false)
+            return
+        }
+        // macOS restores the pre-fullscreen frame later, and that frame still
+        // carries our shrink: remember it so leaving fullscreen doesn't shrink
+        // the window a second time.
+        preFullScreen = before
         settlePanelAcrossTransition()   // the panel has to join the fullscreen space
         startFollowing()                // display links pause while off-space
     }
@@ -320,21 +329,32 @@ final class DockedTerminal {
     /// shrink from before it went fullscreen.
     private func leftFullScreenSpace() {
         devLog("leftFullScreenSpace: splitterDragging=\(splitterDragging) height=\(terminalHeight)")
+        guard tracker.currentFrame() != nil else { return }     // we are asked again
         reservedSpace = nil
+        shrunkBy = 0
         panel.setOverlay(false)
-        if let pre = preFullScreen {
-            shrunkBy = pre.shrink
-            terminalHeight = pre.height
-            devLog("window left fullscreen -> resuming previous dock (\(shrunkBy))")
-        } else if let f = tracker.currentFrame(), makeRoom(from: f) {
-            devLog("window left fullscreen -> docked (freed \(shrunkBy))")
-        } else {
-            shrunkBy = 0
-            docked = false
-            devLog("window left fullscreen -> could not free room")
-            return
-        }
+        let before = preFullScreen
         preFullScreen = nil
+        if let before, before.side == side {
+            shrunkBy = before.shrink
+            terminalHeight = before.height
+            devLog("window left fullscreen -> resuming previous dock (\(shrunkBy))")
+        } else {
+            // The terminal was opened in there, or moved to another side.
+            if let before { giveBack(before.shrink, on: before.side) }
+            var fits = tracker.currentFrame().map(makeRoom) ?? false
+            if !fits, let before {
+                side = before.side      // back to the old side, as `changeSide` does
+                panel.side = side
+                fits = tracker.currentFrame().map(makeRoom) ?? false
+            }
+            guard fits else {
+                devLog("window left fullscreen -> could not free room")
+                moveToNewWindow()
+                return
+            }
+            devLog("window left fullscreen -> docked (freed \(shrunkBy))")
+        }
         lastBodyRect = .zero
         redock()
         settlePanelAcrossTransition()   // back in a normal space: the panel must return
@@ -348,6 +368,7 @@ final class DockedTerminal {
     private func makeRoom(from f0: CGRect) -> Bool {
         let extent = { [side] (f: CGRect) in side.isVertical ? f.width : f.height }
         var f = f0
+        var grown: CGFloat = 0
 
         // A small window is still the user's window: grow it toward the dock
         // side to make room rather than giving up. The remainder after shrinking
@@ -356,9 +377,10 @@ final class DockedTerminal {
         if extent(f) < needed {
             tracker.adjust(side: side, by: needed - extent(f))
             let f2 = tracker.settledFrame(after: f) ?? f
+            grown = extent(f2) - extent(f)
             if extent(f2) < needed - 2 {
                 // Screen edge blocked the growth: undo; caller opens a new window.
-                tracker.adjust(side: side, by: extent(f) - extent(f2))
+                tracker.adjust(side: side, by: -grown)
                 return false
             }
             f = f2
@@ -370,10 +392,10 @@ final class DockedTerminal {
         // Verify what actually happened: AX resizes can silently clamp or fail.
         let freed = (tracker.settledFrame(after: f).map { Self.freedSpace(side: side, pre: f, post: $0) }) ?? 0
         guard freed >= TerminalPanel.minTerminalHeight + TerminalPanel.gap else {
-            if freed > 0 { tracker.adjust(side: side, by: freed) }
+            tracker.adjust(side: side, by: freed - grown)
             return false
         }
-        shrunkBy = freed
+        shrunkBy = freed - grown
         terminalHeight = (freed - TerminalPanel.gap).rounded()
         return true
     }
@@ -587,17 +609,28 @@ final class DockedTerminal {
     /// Hand the window back exactly as we found it: its own size, and its
     /// fullscreen space when it had one.
     func restoreWindow() {
-        let freed = shrunkBy
+        let space = reservedSpace
+        let taken = space == nil ? TakenRoom(side: side, shrink: shrunkBy, height: terminalHeight) : preFullScreen
         shrunkBy = 0
         docked = false
-        if let space = reservedSpace {
-            SpaceReservation.clear(space: space)   // the space gets its full layout back
-            reservedSpace = nil
-        } else if freed != 0 {
-            // Signed on purpose: the splitter may have handed Finder more than we
-            // ever took, and "as we found it" means taking that back too.
-            tracker.adjust(side: side, by: freed)
+        reservedSpace = nil
+        if let space { SpaceReservation.clear(space: space) }   // the space gets its full layout back
+        guard let taken, taken.shrink != 0 else { return }
+        if tracker.fullScreenState ?? (space != nil) {
+            onOwesRoom?(windowID, taken)    // a fullscreen window takes no size from us
+        } else {
+            tracker.adjust(side: taken.side, by: taken.shrink)
         }
+    }
+
+    /// Give the window back what was taken from it on `side`, and wait until it has it.
+    private func giveBack(_ room: CGFloat, on side: DockSide) {
+        guard room != 0 else { return }
+        // Read before the write: Finder has applied it by the time the write returns, and
+        // a wait for a change that has already come runs its whole 0.15 s.
+        let before = tracker.currentFrame()
+        tracker.adjust(side: side, by: room)
+        if let before { _ = tracker.settledFrame(after: before) }
     }
 
     func applyTheme() {
@@ -622,11 +655,7 @@ final class DockedTerminal {
             SpaceReservation.clear(space: space)
             reservedSpace = nil
         } else {
-            // Read before the write: Finder has applied it by the time the write returns, and
-            // a wait for a change that has already come runs its whole 0.15 s.
-            let before = tracker.currentFrame()
-            tracker.adjust(side: previous, by: shrunkBy)
-            if let before, shrunkBy != 0 { _ = tracker.settledFrame(after: before) }
+            giveBack(shrunkBy, on: previous)
         }
         shrunkBy = 0
         side = newSide
@@ -723,8 +752,8 @@ final class DockedTerminal {
     /// The Finder window disappeared (red button, or Cmd-W we let through): or
     /// a fullscreen transition just swapped its AX element while the window
     /// itself lives on.
-    private func windowWasClosed(checksLeft: Int = 3) {
-        if followTab(closed: true) { return }
+    private func windowWasClosed(checksLeft: Int = 3, left: Set<CGWindowID> = WindowTracker.all) {
+        if followTab(left: left) { return }
         if WindowTracker.exists(windowID: windowID), tracker.attach(windowID: windowID) != nil {
             devLog("stale destroy notification -> re-attached to \(windowID)")
             tracker.startObserving()
@@ -738,7 +767,7 @@ final class DockedTerminal {
         if checksLeft > 0 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
                 guard let self, docked else { return }
-                windowWasClosed(checksLeft: checksLeft - 1)
+                windowWasClosed(checksLeft: checksLeft - 1, left: left)
             }
             return
         }

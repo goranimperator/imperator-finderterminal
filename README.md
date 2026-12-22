@@ -51,7 +51,7 @@ docking only works once Accessibility is on.
 | Permission | What breaks without it |
 |---|---|
 | **Accessibility** | No docking. The terminal falls back to one free-floating panel across the top of the screen, and the Finder window is never moved, resized or followed. |
-| **Automation ▸ Finder** | No folder sync in either direction. Prompted the first time you press the hotkey. |
+| **Automation ▸ Finder** | No folder sync in either direction, no new Finder window for a terminal, and `⌘W` does not close a fullscreen window that has one. Prompted the first time you press the hotkey. |
 | **Input Monitoring** | No warning before a close. `⌘W` and the red close button are intercepted so the terminal can ask before it goes away; without the grant the interception never fires. |
 | **Notifications** | No notification when a newer release is out. The row in the menu bar panel still shows it. Asked the first time there is an update to report, never at first launch. |
 
@@ -123,9 +123,10 @@ the real Finder: a separate window, anchored to the Finder window and moved with
 
 - **Background menu-bar app** (`LSUIElement`, no Dock icon). One package dependency,
   [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm), pinned to an exact version in `Package.swift`.
-- The folder of a Finder window is read and changed over Apple events. Position, size and fullscreen state are
-  read and written over the Accessibility API, and an `AXObserver` reports moves, resizes,
-  minimize, fullscreen transitions and closes.
+- The folder of a Finder window is read and changed over Apple events. New windows are opened that
+  way too, and fullscreen ones closed. Position, size and fullscreen state are read and written over
+  the Accessibility API, and an `AXObserver` reports moves, resizes, minimize, fullscreen
+  transitions and closes.
 - The panel follows the Finder window from a `CADisplayLink`, one apply per frame, and pauses when
   nothing moves. While you drag the Finder window by hand, the panel rides the mouse and starts the
   moment the window server reports the window moved, instead of waiting for Accessibility. It is on
@@ -256,6 +257,9 @@ needs Screen Recording permission.
 - **Mission Control** shows the Finder window and the terminal as two tiles. macOS has no
   cross-app window grouping, so they cannot be merged into one, but Settings can keep the terminal
   out of the overview entirely, which leaves the Finder window there alone. Off by default.
+- **Closing in fullscreen.** macOS does not resize a fullscreen window. If you open a terminal, make
+  the window fullscreen and then press ⌘W or quit the app there, the window keeps the smaller size
+  that made room for the terminal.
 - **Private API.** Fullscreen docking depends on SkyLight and may stop working on a future macOS.
   One private Accessibility call tells Finder's windows and tabs apart. Without it the app goes by
   their position and size, which tabs share. Everything else uses public API.

@@ -23,7 +23,7 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Imperator FinderTerminal reads and changes the folder shown in the frontmost Finder window so the terminal and Finder stay in sync.</string>
+	<string>Imperator FinderTerminal reads and changes the folder a Finder window shows, so that the window and its terminal stay in sync. It also opens and closes Finder windows.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 Goran Imperator. MIT License.</string>
 	<key>NSPrincipalClass</key>

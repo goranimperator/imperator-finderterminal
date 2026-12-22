@@ -115,8 +115,12 @@ final class WindowTracker {
     /// True when the window has more tabs than the one in front. Finder makes a window of every
     /// tab, all with the same frame, and Accessibility lists only the one that is shown.
     var hasTabs: Bool {
-        guard let window, let parts = Self.value(kAXChildrenAttribute, of: window) as? [AXUIElement]
-        else { return false }
+        guard let window else { return false }
+        let children = { (element: AXUIElement) in
+            Self.value(kAXChildrenAttribute, of: element) as? [AXUIElement] ?? []
+        }
+        var parts = children(window)
+        if isFullScreen { parts += parts.flatMap(children) }    // the tab bar is a step further in
         return parts.contains { part in
             var tabs: CFIndex = 0
             return AXUIElementGetAttributeValueCount(part, kAXTabsAttribute as CFString, &tabs) == .success
@@ -125,10 +129,12 @@ final class WindowTracker {
     }
 
     /// Is this window still known to the window server (any space)?
-    static func exists(windowID: CGWindowID) -> Bool {
-        guard let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID)
-                as? [[String: Any]] else { return false }
-        return list.contains { ($0[kCGWindowNumber as String] as? CGWindowID) == windowID }
+    static func exists(windowID: CGWindowID) -> Bool { all.contains(windowID) }
+
+    /// Every window there is, shown or not. Finder has one for each tab.
+    static var all: Set<CGWindowID> {
+        let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
+        return Set(list.compactMap { $0[kCGWindowNumber as String] as? CGWindowID })
     }
 
     /// Is this window on the space we are looking at? One on another space, in the Dock or in a
@@ -160,9 +166,10 @@ final class WindowTracker {
     /// True while the window owns a fullscreen space. Such a window cannot be
     /// resized through AX, the space fixes its frame, so the terminal has to
     /// overlay it instead of docking beside it.
-    var isFullScreen: Bool {
-        window.map { Self.flag(Self.fullScreen, of: $0) } ?? false
-    }
+    var isFullScreen: Bool { fullScreenState ?? false }
+
+    /// nil when Finder does not answer.
+    var fullScreenState: Bool? { window.flatMap { Self.value(Self.fullScreen, of: $0) as? Bool } }
 
     /// Finder applies AX position/size writes asynchronously; reading straight
     /// back returns the old frame. Poll briefly until the frame changes.
@@ -270,8 +277,10 @@ final class WindowTracker {
     }
 
     /// Press the tracked window's close button (AX): closes the Finder window
-    /// exactly like clicking the red button.
+    /// exactly like clicking the red button. In fullscreen the button answers yes and
+    /// does nothing (measured), so there Finder is told to close it.
     func pressCloseButton() {
+        if isFullScreen, let windowID { FinderBridge.close(windowID); return }
         guard let button = button(kAXCloseButtonAttribute) else { return }
         AXUIElementPerformAction(button, kAXPressAction as CFString)
     }
