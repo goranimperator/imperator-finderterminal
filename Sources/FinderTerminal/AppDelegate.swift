@@ -197,7 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 exit(0)
             }
             sleep(2)    // a main thread that hangs does not keep the app alive
-            exit(1)
+            _exit(1)
         }
         source.resume()
         terminateSignal = source

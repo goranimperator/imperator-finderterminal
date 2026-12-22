@@ -711,7 +711,7 @@ final class DockedTerminal {
     /// The Finder window disappeared (red button, or Cmd-W we let through): or
     /// a fullscreen transition just swapped its AX element while the window
     /// itself lives on.
-    private func windowWasClosed() {
+    private func windowWasClosed(checksLeft: Int = 3) {
         if followTab(closed: true) { return }
         if WindowTracker.exists(windowID: windowID), tracker.attach(windowID: windowID) != nil {
             devLog("stale destroy notification -> re-attached to \(windowID)")
@@ -723,6 +723,15 @@ final class DockedTerminal {
             } else {
                 redock()
                 reassertOrder()
+            }
+            return
+        }
+        // What comes now ends the shell, so ask more than once: in 1 of 41 closed tabs, the tab
+        // that takes over was not found at the first try.
+        if checksLeft > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+                guard let self, docked else { return }
+                windowWasClosed(checksLeft: checksLeft - 1)
             }
             return
         }

@@ -152,7 +152,15 @@ Key constraints learned the hard way, do not undo them:
 - Finder's windows can go without a "destroyed" notification: when it is hidden, quits or crashes.
   `AppDelegate.appCameOrWent` listens for those.
 - Fullscreen transitions emit a false "window destroyed" notification. Verify with
-  `WindowTracker.exists` before tearing a terminal down.
+  `WindowTracker.exists` before tearing a terminal down. When a tab is closed, the notification is
+  true but the window goes on with another tab, and once in 41 closings that tab was not found at
+  the first try. So `windowWasClosed` looks again for 0.3 s before anything ends.
+- `killall`, and with it `make install`, sends SIGTERM, and AppKit runs no `applicationWillTerminate`
+  for it. `AppDelegate.endOnSignal` does the same work then. Its handler is an empty function and
+  must not become `SIG_IGN`: an ignored signal is ignored by every shell and program started from
+  the app too, and then `kill` ends nothing in the terminal.
+- The event tap reads ⌘W and ⌘M from the keyboard layout and not from the key code. On a French
+  keyboard, key code 13 is Z, and ⌘Z was taken for ⌘W.
 - The panel follows from a `CADisplayLink` that pauses when idle. Drags are coalesced to one apply
   per frame. A resize ends in that tick, when the button is up: the drag handles are in our own
   panel, so the global mouse monitors never see their events.

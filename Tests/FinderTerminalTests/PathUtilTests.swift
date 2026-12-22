@@ -18,7 +18,7 @@ import Testing
     #expect(PathUtil.folder(inReport: "file://Gorans-Mac.local/Users/me/My%20Folder", from: me) == "/Users/me/My Folder")
     #expect(PathUtil.folder(inReport: "file://Gorans-Mac.local/tmp/a%2520b", from: me) == PathUtil.normalize("/tmp/a%20b"))
     #expect(PathUtil.folder(inReport: "file://Gorans-Mac.local/Users/me/50%25%20off", from: me) == "/Users/me/50% off")
-    #expect(PathUtil.folder(inReport: "file://Gorans-Mac.local/Users/me/f%C3%B6rslag%23%3F", from: me) == "/Users/me/förslag#?")
+    #expect(PathUtil.folder(inReport: "file://Gorans-Mac.local/Users/me/caf%C3%A9%23%3F", from: me) == "/Users/me/café#?")
     #expect(PathUtil.folder(inReport: "file://Gorans-Mac.local/Users/me/space%20", from: me) == "/Users/me/space ")
     #expect(PathUtil.folder(inReport: "/Users/me/plain", from: me) == "/Users/me/plain")
 }
@@ -61,7 +61,7 @@ import Testing
     #expect(!PathUtil.canBeTyped("/tmp/holiday\u{15}touch x;"))
     #expect(!PathUtil.canBeTyped("/tmp/two\nlines"))
     #expect(!PathUtil.canBeTyped("/tmp/\u{7F}"))
-    #expect(PathUtil.canBeTyped("/tmp/förslag 'final' (2) 🍕"))
+    #expect(PathUtil.canBeTyped("/tmp/café 'final' (2) 🍕"))
 }
 
 @Test func quotesHold() {
