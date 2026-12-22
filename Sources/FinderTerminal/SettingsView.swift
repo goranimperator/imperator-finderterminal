@@ -83,11 +83,12 @@ struct SettingsView: View {
                         HStack(spacing: 8) {
                             Text("Font size").font(.system(size: 13))
                             Spacer()
-                            Text(fontSize <= 0 ? "Auto" : "\(Int(fontSize)) pt")
+                            Text(fontSizeText)
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
-                        SettingsSlider(value: $fontSize, range: 0...24, step: 1)
+                        SettingsSlider(value: fontSizeStop, range: autoStop...AppSettings.fontSizes.upperBound,
+                                       step: 1, name: "Font size", valueText: fontSizeText)
                     }
                     .padding(.vertical, 10)
                 } footer: {
@@ -142,6 +143,18 @@ struct SettingsView: View {
         .onChange(of: customThemes) { _, newValue in
             AppSettings.customThemes = newValue
         }
+    }
+
+    // MARK: Font size
+
+    private var fontSizeText: String { fontSize <= 0 ? "Auto" : "\(Int(fontSize)) pt" }
+
+    /// Auto is the slider's first stop, one step below the smallest size.
+    private var autoStop: Double { AppSettings.fontSizes.lowerBound - 1 }
+
+    private var fontSizeStop: Binding<Double> {
+        Binding(get: { max(fontSize, autoStop) },
+                set: { fontSize = $0 > autoStop ? $0 : 0 })
     }
 
     // MARK: Grouped layout (DockFolders pattern): a title, then one rounded card of rows
@@ -212,6 +225,7 @@ struct SettingsView: View {
                 .expandTapTarget()
             }
             .buttonStyle(.plain)
+            .accessibilityValue(expanded.wrappedValue ? "Expanded" : "Collapsed")
             if expanded.wrappedValue {
                 content()
             }
@@ -340,11 +354,14 @@ struct SettingsView: View {
 }
 
 /// Brandbook 7.3 slider: 4pt capsule track, brand fill, 14pt knob (brand red,
-/// Goran's spec), 20pt container, drag anywhere on the track.
+/// Goran's spec), 20pt container, drag anywhere on the track. Drawn by hand, so VoiceOver
+/// gets a real slider in its place.
 private struct SettingsSlider: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     let step: Double
+    let name: String
+    let valueText: String
 
     var body: some View {
         GeometryReader { geo in
@@ -372,6 +389,10 @@ private struct SettingsSlider: View {
             })
         }
         .frame(height: 20)
+        .accessibilityRepresentation {
+            Slider(value: $value, in: range, step: step) { Text(name) }
+                .accessibilityValue(valueText)
+        }
     }
 }
 

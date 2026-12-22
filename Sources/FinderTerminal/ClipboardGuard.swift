@@ -11,10 +11,11 @@ import SwiftTerm
 /// clipboard question gets no answer. Writing to the clipboard still works, which is what tmux
 /// and vim use the sequence for.
 ///
-/// `terminalDelegate` is weak, so the session keeps this object alive. Typing goes through
-/// here too: with the object gone, or `send` missing, the terminal takes no input. When the
-/// SwiftTerm pin moves, compare the methods below with `TerminalViewDelegate`. A method the
-/// protocol gives a default does not fail the build when it is missing here.
+/// `terminalDelegate` is weak, so the session keeps this object alive. With it gone, or `send`
+/// missing, a program gets no answer to its other questions either, and no mouse. (Keys do not
+/// come through here: the view gives them to the shell itself.) When the SwiftTerm pin moves,
+/// compare the methods below with `TerminalViewDelegate`. A method the protocol gives a default
+/// does not fail the build when it is missing here.
 final class ClipboardGuard: TerminalViewDelegate {
     private weak var view: LocalProcessTerminalView?
 

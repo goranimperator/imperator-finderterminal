@@ -161,6 +161,9 @@ enum AppSettings {
         DockSide(rawValue: UserDefaults.standard.string(forKey: positionKey) ?? "") ?? .bottom
     }
 
+    /// The sizes that can be chosen, in points.
+    static let fontSizes: ClosedRange<CGFloat> = 6...24
+
     /// 0 = follow the Terminal.app profile's font size.
     static var fontSize: CGFloat {
         CGFloat(UserDefaults.standard.double(forKey: fontSizeKey))

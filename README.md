@@ -74,7 +74,8 @@ opens one and docks to it.
 
 - **Two-way folder sync.** Click into another folder in Finder and the shell follows. `cd` in the
   shell and Finder follows. While a program runs in the terminal, the shell waits: it moves to the
-  last folder you clicked when the program ends.
+  last folder you clicked when the program ends. A command you have started to type in zsh is
+  still there after the move. In zsh's vi mode and in other shells it is erased.
 - **Several windows and tabs.** Each Finder window can have a terminal of its own, and a terminal
   only follows and steers its own window. A window with tabs has one terminal. It goes along to the
   tab you choose, into that tab's folder. When you close a tab, it goes on with the next one.
@@ -83,12 +84,13 @@ opens one and docks to it.
 - **Fullscreen.** A Finder window in native fullscreen docks the same way as a normal one.
 - **Keyboard shortcuts.** The ones Terminal.app uses work inside the terminal: `⌘C`, `⌘V`, `⌘X`,
   `⌘A`, `⌘K` to clear the screen and the scrollback, `⌘F` to find with `⌘G` / `⌘⇧G` for the next
-  and previous match, and `⌘+` / `⌘-` / `⌘0` for the font size.
+  and previous match, and `⌘+` / `⌘-` / `⌘0` for the font size. The scrollback keeps 10,000 lines.
 - **Minimize.** Minimizing the Finder window fades the terminal out with the Dock animation, and
   brings it back on restore.
-- **Closing.** Closing a Finder window that has a terminal attached asks first. Cancel keeps the
-  window and the folder. `exit` in the shell closes the terminal and leaves the window open.
-  **Quit** asks first when a program still runs in a terminal.
+- **Closing.** Closing a Finder window that has a terminal attached asks first, and names the
+  programs that still run in it. Cancel keeps the window and the folder. `exit` in the shell closes
+  the terminal and leaves the window open. **Quit** asks first when a program still runs in a
+  terminal.
 - **Updates.** Once a day the app asks GitHub whether a newer release is out. A newer version
   shows as a row in the menu bar panel and as one notification, and both open the release page.
   Installing is manual: the download arrives quarantined like the first one did, so run the
@@ -99,7 +101,8 @@ dock side (top / right / bottom / left), which window keeps focus when the termi
 the close warning always shows or only when a process is running, whether the terminal is hidden
 in Mission Control so only the Finder window appears there, whether it opens at login, and whether
 the app checks for updates. The keyboard shortcut is the red button showing the keys: click it,
-then press the new combination (Esc cancels).
+then press the new combination (Esc cancels). It needs `⌘`, `⌥` or `⌃`. If another app keeps the
+combination to itself, a line under the button says so.
 
 ## Theme
 
@@ -237,7 +240,7 @@ needs Screen Recording permission.
 | `Sources/FinderTerminal/URL+FileSystemPath.swift` | `URL.fileSystemPath`: a path as the old `path` property gave it, decoded and with no trailing slash |
 | `Sources/FinderTerminal/DevRemote.swift` | Headless control for verification, debug builds only |
 | `Sources/FinderTerminal/main.swift` | Entry point |
-| `Tests/FinderTerminalTests/` | Unit tests: paths, dragged edges, themes, colors, version numbers |
+| `Tests/FinderTerminalTests/` | Unit tests: paths, dragged edges, shortcuts, warnings, themes, colors, version numbers |
 
 ## Known limits
 

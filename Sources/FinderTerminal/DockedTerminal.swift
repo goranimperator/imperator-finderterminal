@@ -797,8 +797,10 @@ final class DockedTerminal {
         // its completion is a no-op: instead of queueing a second sheet.
         if let sheet = panel.attachedSheet { panel.endSheet(sheet, returnCode: .stop) }
         let alert = NSAlert()
-        alert.messageText = "Do you want to terminate running FinderTerminal?"
-        alert.addButton(withTitle: "Terminate")
+        alert.messageText = "Close this terminal?"
+        let running = session.runningProcessNames()
+        if !running.isEmpty { alert.informativeText = TerminalSession.warning(about: running) }
+        alert.addButton(withTitle: "Close")
         alert.addButton(withTitle: "Cancel")
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)

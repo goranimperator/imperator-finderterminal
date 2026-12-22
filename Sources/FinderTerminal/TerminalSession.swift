@@ -39,6 +39,52 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     /// also after the Mac has moved to another network and got another name.
     private var hostName = ""
 
+    /// A key was pressed here since the last prompt, so a line can be under way.
+    private var lineStarted = false
+    private var keyMonitor: Any?
+
+    /// Whether the shell can put a line aside while we type a `cd`, and bring it back at the next
+    /// prompt. Zsh can, but the key for it is the user's own setting: in vi mode Esc-q is
+    /// something else, and the `cd` after it went wrong. So `askShell` asks a zsh of its own.
+    private static var putsLinesAside = false
+
+    private static let askShell: Void = {
+        guard shell.hasSuffix("/zsh") else { return }
+        let zsh = Process()
+        zsh.executableURL = URL(filePath: shell)
+        // With what it runs before a prompt: vi mode plugins can set their keys there. Yes is a
+        // status of its own: a .zshrc can end the shell, or become another one, before this.
+        zsh.arguments = ["-lic", """
+            for f in precmd $precmd_functions; do (( $+functions[$f] )) && $f; done
+            [[ $(bindkey '^[q') == *' push-line'* ]] && exit 86
+            """]
+        zsh.environment = environment
+        zsh.currentDirectoryURL = .homeDirectory
+        zsh.standardInput = FileHandle.nullDevice
+        zsh.standardOutput = FileHandle.nullDevice
+        zsh.standardError = FileHandle.nullDevice
+        zsh.qualityOfService = .utility
+        zsh.terminationHandler = { ended in
+            let yes = ended.terminationReason == .exit && ended.terminationStatus == 86
+            DispatchQueue.main.async { putsLinesAside = yes }
+        }
+        guard (try? zsh.run()) != nil else { return }
+        // For a .zshrc that waits for something: end both. A plain terminate is ignored by an
+        // interactive zsh.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) {
+            if zsh.isRunning { kill(-zsh.processIdentifier, SIGKILL) }
+        }
+    }()
+
+    private static let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
+    private static let environment: [String: String] = {
+        var env = ProcessInfo.processInfo.environment
+        env["TERM"] = "xterm-256color"
+        // Makes /etc/zshrc source /etc/zshrc_Apple_Terminal, which emits OSC 7 on every prompt.
+        env["TERM_PROGRAM"] = "Apple_Terminal"
+        return env
+    }()
+
     /// Fires when the program in the foreground ends. A shell that does not report its folder
     /// never announces a prompt, so this is the sign to look again.
     private var foregroundEnd: DispatchSourceProcess?
@@ -48,6 +94,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         clipboardGuard = ClipboardGuard(for: view)
         super.init()
         view.processDelegate = self
+        view.changeScrollback(10_000)
         applyTheme()
     }
 
@@ -87,16 +134,17 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         startedAt = Date()
         currentDir = PathUtil.normalize(dir)
         hostName = PathUtil.hostName
-
-        let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
-        var env = ProcessInfo.processInfo.environment
-        env["TERM"] = "xterm-256color"
-        // Makes /etc/zshrc source /etc/zshrc_Apple_Terminal, which emits OSC 7 on every prompt.
-        env["TERM_PROGRAM"] = "Apple_Terminal"
-        let envArray = env.map { "\($0.key)=\($0.value)" }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if let self, let window = event.window, window === view.window {
+                lineStarted = true
+                Self.askShell   // not before there is a line to save: it runs the user's .zshrc
+            }
+            return event
+        }
 
         // -l: login shell so the user's PATH and rc files load, like Terminal.app.
-        view.startProcess(executable: shell, args: ["-l"], environment: envArray,
+        view.startProcess(executable: Self.shell, args: ["-l"],
+                          environment: Self.environment.map { "\($0.key)=\($0.value)" },
                           execName: nil, currentDirectory: dir)
     }
 
@@ -124,8 +172,11 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         pendingDir = nil
         currentDir = path
         awaiting = (path, Date())
-        // Ctrl-U clears any half-typed line first so we don't corrupt the user's input.
-        view.send(txt: "\u{15}cd \(PathUtil.shellQuote(path))\r")
+        // A half-typed line must not end up in the `cd`. Where it cannot be put aside (Esc-q) it
+        // is erased, from its end: Ctrl-U in bash takes only what is before the cursor.
+        let aside = lineStarted && Self.putsLinesAside
+        view.send(txt: (aside ? "\u{1B}q" : "\u{05}\u{15}") + "cd \(PathUtil.shellQuote(path))\r")
+        lineStarted = aside
     }
 
     /// True while the shell itself has the terminal. A program it runs in the foreground takes
@@ -206,6 +257,9 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         currentDir = nil
         awaiting = nil
         pendingDir = nil
+        lineStarted = false
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
         stopWaitingForShell()
     }
 
@@ -221,6 +275,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
             return
         }
         awaiting = nil
+        lineStarted = false
         if pendingDir != nil, shellHasTerminal {
             // The prompt after the program that was in the way. Finder has moved on since, so
             // the shell follows; the folder in this report is the old one, and sending it back

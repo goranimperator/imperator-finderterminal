@@ -84,7 +84,8 @@ Key constraints learned the hard way, do not undo them:
   which makes `TerminalSession` main-actor-isolated; `AppDelegate` and `DockedTerminal` are
   `@MainActor` to match, and `main.swift` enters through `MainActor.assumeIsolated`. Bump the pin
   deliberately and re-check reverse video (`printf '\e[7m x \e[0m'`) and the scroller after.
-- `ClipboardGuard` forwards every `TerminalViewDelegate` method to the view, typing included. After
+- `ClipboardGuard` forwards every other `TerminalViewDelegate` method to the view. Keys do not pass
+  it: SwiftTerm gives them to the shell itself, and has no hook for them. After
   a SwiftTerm bump, compare its methods with the protocol: one the protocol gives a default is
   silently lost here, and the build says nothing.
 - Nothing is typed into the terminal unless the shell itself has it (`shellHasTerminal`:
@@ -92,6 +93,14 @@ Key constraints learned the hard way, do not undo them:
   file and deleted the line under the cursor. A folder change that comes at another time waits in
   `pendingDir`. A path with a control character is never typed: Ctrl-U in a folder's name let the
   rest of the name run as a command.
+- A line the user has started on is put aside with Esc-q before our `cd` (zsh's `push-line`, it
+  comes back at the next prompt), but only when `askShell` got a yes from a zsh of its own: in vi
+  mode Esc-q broke the `cd` (measured). That question runs the user's `.zshrc`, so it waits for the
+  first key in a terminal. Without the yes the line is erased with Ctrl-E Ctrl-U: in bash, Ctrl-U
+  alone takes only what is before the cursor.
+- `RegisterEventHotKey` answers yes to an ordinary request even when another app has the shortcut
+  exclusively and no press will come (measured). `Hotkey.register` asks for it exclusively first,
+  for the answer only.
 - A folder report (OSC 7) counts only when its host is this Mac (`PathUtil.folder`): over ssh the
   far shell reports its own folders, and Finder went to whatever had that path here. The host is
   compared with the name the Mac had when the shell started as well as the one it has now, since

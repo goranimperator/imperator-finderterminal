@@ -310,7 +310,8 @@ final class TerminalPanel: NSPanel {
         let current = AppSettings.fontSize > 0
             ? AppSettings.fontSize
             : (terminal as? TerminalView)?.font.pointSize ?? 12
-        return setFontSize(min(max(current + delta, 6), 24))
+        let sizes = AppSettings.fontSizes
+        return setFontSize(min(max(current + delta, sizes.lowerBound), sizes.upperBound))
     }
 
     @discardableResult

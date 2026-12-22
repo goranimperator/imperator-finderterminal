@@ -7,7 +7,6 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var panel: MenuBarPanel!
-    private var hotkey: Hotkey?
     private let closeGuard = CloseGuard()
     private var mouseMonitors: [Any] = []
 #if DEBUG
@@ -114,7 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self, selector: #selector(appBecameActive),
             name: NSApplication.didBecomeActiveNotification, object: nil)
 
-        hotkey = Hotkey { [weak self] in self?.toggleTerminal() }
+        Hotkey.shared.start { [weak self] in self?.toggleTerminal() }
 
         // Catch every close route before Finder acts on it, so the warning can
         // veto the close and the window survives a Cancel.
@@ -445,8 +444,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let quakeSession, let quakePanel {
             quakePanel.applyTheme(quakeSession.applyTheme())
         }
-        let hk = AppSettings.hotkey
-        hotkey?.register(keyCode: hk.keyCode, modifiers: hk.modifiers)
+        Hotkey.shared.register()
         // Position applies to every open terminal, not just the next one.
         let side = AppSettings.position
         terminals.forEach { $0.changeSide(to: side) }
@@ -474,6 +472,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             w.isReleasedWhenClosed = false
             // Just above the floating terminal panel: settings must never end up behind it.
             w.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
+            w.title = "Imperator FinderTerminal Settings"
+            // Where the user left it, or in the middle the first time.
+            if !w.setFrameUsingName("SettingsWindow") { w.center() }
+            w.setFrameAutosaveName("SettingsWindow")
             return w
         }()
         // Fit the window to the content instead of a hand-tuned constant: no
@@ -490,10 +492,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             devLog("settings: content=\(height.rounded()) window=\(win.contentLayoutRect.height) "
                    + "limit=\(limit - 40) scrollbar=\(height.rounded() > wanted)")
         })
-        win.title = "Imperator FinderTerminal Settings"
-        win.setFrameAutosaveName("SettingsWindow")
-        // The content callback sets the height; only the position is ours.
-        if settingsWindow == nil { win.center() }
         win.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow = win

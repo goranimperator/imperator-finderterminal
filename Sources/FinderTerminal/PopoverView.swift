@@ -227,14 +227,28 @@ struct ShortcutSettings: View {
     @AppStorage(AppSettings.hotkeyKeyCodeKey) private var hotkeyCode = 10
     @AppStorage(AppSettings.hotkeyModifiersKey) private var hotkeyMods = 256 | 2048
     @State private var isRecording = false
+    /// A key was pressed that cannot be a shortcut by itself.
+    @State private var needsModifier = false
     @State private var recordMonitor: Any?
+    private let hotkey = Hotkey.shared
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text("Keyboard Shortcut")
-                .font(.system(size: 13))
-            Spacer(minLength: 8)
-            shortcutButton
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text("Keyboard Shortcut")
+                    .font(.system(size: 13))
+                Spacer(minLength: 8)
+                shortcutButton
+            }
+            if hotkey.isTaken {
+                Text("Another app uses this shortcut.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        // The other app may have quit since we were told.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            if hotkey.isTaken { hotkey.register() }
         }
         // The recording ends with the window it was started in. `onDisappear` is not enough:
         // it does not come when a panel or a window closes, because the view stays inside it.
@@ -249,7 +263,7 @@ struct ShortcutSettings: View {
     /// reads without a second line.
     private var shortcutButton: some View {
         let text = isRecording
-            ? "Press keys"
+            ? (needsModifier ? "Add ⌘, ⌥ or ⌃" : "Press keys")
             : Hotkey.display(keyCode: UInt32(hotkeyCode), modifiers: UInt32(hotkeyMods))
         return Button(action: { isRecording ? stopRecording() : startRecording() }) {
             Text(text)
@@ -268,6 +282,7 @@ struct ShortcutSettings: View {
 
     private func startRecording() {
         isRecording = true
+        needsModifier = false
         let window = NSApp.keyWindow ?? NSApp.currentEvent?.window
         recordMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak window] event in
             // Typed in another of the app's windows: not a shortcut, so it goes where it was meant.
@@ -280,7 +295,7 @@ struct ShortcutSettings: View {
                 return nil
             }
             let mods = Hotkey.carbonModifiers(from: event.modifierFlags)
-            guard mods != 0 else { return nil }   // require at least one modifier
+            guard Hotkey.allows(modifiers: mods) else { needsModifier = true; return nil }
             hotkeyCode = Int(event.keyCode)
             hotkeyMods = Int(mods)
             stopRecording()
