@@ -98,12 +98,7 @@ final class DockedTerminal {
             guard let self else { return }
             self.lastGeometryEvent = Date()
             self.wake()
-            // Fullscreen transitions arrive as resizes.
-            if self.tracker.isFullScreen {
-                self.adoptFullScreenSpace()
-            } else if self.reservedSpace != nil {
-                self.leftFullScreenSpace()
-            }
+            self.followFullScreen()    // a fullscreen transition arrives as a resize
             // A splitter drag moves the window through us, not the other way
             // round: prediction there would fight our own resize.
             if self.splitterDragging {
@@ -275,12 +270,24 @@ final class DockedTerminal {
         return true
     }
 
+    /// Take the strip when the window has gone fullscreen, and dock the ordinary way when it has
+    /// come back. Asked when its size changes and again when the space does: a transition reports
+    /// its size only once, and in 1 of 24 the terminal missed that and stayed below the screen.
+    private func followFullScreen() {
+        if tracker.isFullScreen {
+            adoptFullScreenSpace()
+        } else if reservedSpace != nil {
+            leftFullScreenSpace()
+        }
+    }
+
     /// The user pushed the window into a fullscreen space while docked: reserve a
     /// strip in the new space instead of the AX shrink. The space does not exist
     /// yet when the resize notification lands, so poll for it.
     private func adoptFullScreenSpace(attemptsLeft: Int = 8) {
-        guard reservedSpace == nil, !adoptingFullScreen || attemptsLeft < 8 else { return }
+        guard reservedSpace == nil else { return }
         guard let space = SpaceReservation.fullScreenSpace(of: windowID) else {
+            guard !adoptingFullScreen || attemptsLeft < 8 else { return }    // one poll is enough
             guard attemptsLeft > 0, tracker.isFullScreen else {
                 adoptingFullScreen = false
                 if attemptsLeft <= 0 { devLog("fullscreen space never appeared for \(windowID)") }
@@ -443,7 +450,12 @@ final class DockedTerminal {
     }
 
     /// The active space changed.
-    func spaceChanged() { updatePanelVisibility() }
+    func spaceChanged() {
+        guard docked else { return }    // the window is gone and we are asking about it
+        followFullScreen()
+        updatePanelVisibility()
+        if !panel.isVisible { settlePanelAcrossTransition() }
+    }
 
     /// The terminal is only on screen when its Finder window is: not minimised, not hidden with
     /// Finder, and on the space we are looking at.
@@ -462,12 +474,12 @@ final class DockedTerminal {
     }
 
     /// A space transition takes ~1s, and the window is missing from the on-screen
-    /// list while it runs: one `spaceChanged()` mid-flight would leave the panel
-    /// hidden, so settle it over the whole transition.
+    /// list while it runs: one look mid-flight would leave the panel hidden, so
+    /// settle it over the whole transition.
     private func settlePanelAcrossTransition() {
         for delay in [0.3, 0.9, 1.6] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                self?.spaceChanged()
+                self?.updatePanelVisibility()
             }
         }
     }
@@ -716,14 +728,9 @@ final class DockedTerminal {
         if WindowTracker.exists(windowID: windowID), tracker.attach(windowID: windowID) != nil {
             devLog("stale destroy notification -> re-attached to \(windowID)")
             tracker.startObserving()
-            if tracker.isFullScreen {
-                adoptFullScreenSpace()
-            } else if reservedSpace != nil {
-                leftFullScreenSpace()
-            } else {
-                redock()
-                reassertOrder()
-            }
+            followFullScreen()
+            redock()
+            reassertOrder()
             return
         }
         // What comes now ends the shell, so ask more than once: in 1 of 41 closed tabs, the tab
